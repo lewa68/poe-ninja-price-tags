@@ -91,8 +91,11 @@
   }
 
   // ---- данные со страницы ----
+  // в менеджере скриптов window бывает обёрткой над настоящим окном страницы, поэтому сверяем с обоими
+  const realWindow = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
+  const fromThisPage = (e) => e.source === window || e.source === realWindow;
   window.addEventListener('message', (e) => {
-    if (e.source !== window || !e.data || e.data.source !== 'pnp-bridge' || e.data.type !== 'items') return;
+    if (!fromThisPage(e) || !e.data || e.data.source !== 'pnp-bridge' || e.data.type !== 'items') return;
     const d = e.data;
     if (d.href !== href) { href = d.href; resetPage(); }
     game = d.game;
