@@ -1,9 +1,10 @@
-// Рисует ценники на странице билда poe.ninja и общается с фоновым скриптом.
+// Рисует ценники на странице билда (poe.ninja, Mobalytics) и общается с фоновым скриптом.
 (() => {
   if (window.__pnpContent) return;
   window.__pnpContent = true;
 
-  const GAME_RE = /^\/(?:([a-z]{2})(?:-[a-z]{2,4})?\/)?(poe2|poe1)\//;
+  const MOBA = /(^|\.)mobalytics\.gg$/.test(location.hostname);
+  const GAME_RE = MOBA ? /^\/(?:([a-z]{2})(?:-[a-z]{2,4})?\/)?(poe-2)\// : /^\/(?:([a-z]{2})(?:-[a-z]{2,4})?\/)?(poe2|poe1)\//;
   const T = {
     ru: {
       title: 'Цена билда', priced: 'оценено', of: 'из', queue: 'в очереди', wait: 'жду лимит трейда', paused: 'пауза',
@@ -21,7 +22,7 @@
       login: 'Открыть трейд и войти', noneShort: 'нет лотов', noneLong: 'На трейде сейчас нет ничего похожего даже после ослабления запроса. Ссылка откроет самый мягкий вариант поиска.',
       noTrade: 'Лотов с такими роллами на трейде сейчас нет. Показана цена poe.ninja за любой ролл, клик откроет все лоты этого уника.', thin: 'Лотов с такими модами всего один-два, цена ненадёжная.',
       guest: 'Вход на сайте трейда не найден: трейд пропускает только короткие запросы (база и до пяти модов), оценка грубее. Сам сайт трейда тоже показывает поиск только после входа. Войди на pathofexile2.com в этом браузере и нажми «Пересчитать».',
-      total_hint: 'Сумма по всем найденным предметам, включая второй набор оружия.', noPrice: 'Цены нет', collapse: 'Свернуть', sockets: 'руны и ядра',
+      total_hint: 'Сумма по всем найденным предметам, включая второй набор оружия.', others: 'другие пресеты', noPrice: 'Цены нет', collapse: 'Свернуть', sockets: 'руны и ядра',
     },
     en: {
       title: 'Build cost', priced: 'priced', of: 'of', queue: 'queued', wait: 'waiting for trade limit', paused: 'paused',
@@ -39,12 +40,13 @@
       login: 'Open trade to log in', noneShort: 'no listings', noneLong: 'Nothing similar on trade right now, even after relaxing the query. The link opens the loosest search.',
       noTrade: 'No listings with these rolls on trade right now. This is the poe.ninja price for any roll; click to see every listing of this unique.', thin: 'Only one or two listings match, the price is shaky.',
       guest: 'No trade site login found: trade only accepts short queries (base plus up to five mods), so estimates are rougher. The trade site itself also shows searches only after login. Log in to pathofexile2.com in this browser and hit Recalculate.',
-      total_hint: 'Sum of every item found, including the second weapon set.', noPrice: 'No price', collapse: 'Collapse', sockets: 'runes and cores',
+      total_hint: 'Sum of every item found, including the second weapon set.', others: 'other presets', noPrice: 'No price', collapse: 'Collapse', sockets: 'runes and cores',
     },
   };
 
   let settings = null; let port = null; let game = null; let uiLang = 'en';
   const items = new Map(); // uid -> { raw, result, sent }
+  let focus = null; let focusSig = ''; // Mobalytics: uid вещей выбранного пресета; null — на виду всё
   let ctx = null; let href = location.href; let status = { queued: 0, paused: false }; let waitInfo = null;
   let panel = null; let tip = null; let renderTimer = null; let collapsed = false;
 
@@ -64,7 +66,7 @@
     port.onDisconnect.addListener(() => {
       port = null;
       // фоновый скрипт уснул или расширение перезагрузили: переподключаемся и досылаем неоценённое
-      setTimeout(() => { if (!chrome.runtime?.id) return; connect(); for (const it of items.values()) if (!it.result || ['queued', 'pending'].includes(it.result.status)) { it.sent = false; } flush(); }, 1500);
+      setTimeout(() => { if (!chrome.runtime?.id) return; connect(); focusSig = ''; for (const it of items.values()) if (!it.result || ['queued', 'pending'].includes(it.result.status)) { it.sent = false; } flush(); }, 1500);
     });
   }
   function post(msg) { try { port?.postMessage(msg); return !!port; } catch { return false; } }
@@ -78,14 +80,17 @@
       scheduleRender();
     } else if (msg.type === 'status') { status = msg; if (!msg.queued) waitInfo = null; scheduleRender(); }
     else if (msg.type === 'wait') { waitInfo = { until: Date.now() + msg.ms, kind: msg.kind, reason: msg.reason }; scheduleRender(); }
-    else if (msg.type === 'resetDone') { for (const it of items.values()) { it.sent = false; it.result = null; } flush(); scheduleRender(); }
+    else if (msg.type === 'resetDone') { for (const it of items.values()) { it.sent = false; it.result = null; } focusSig = ''; flush(); scheduleRender(); }
   }
 
   function flush() {
     if (!port || !settings || !game) return;
     if (!settings.enabled) return;
+    // сначала говорим, что на виду: от этого зависит очерёдность
+    if (focus) { const sig = [...focus].sort().join('|'); if (sig !== focusSig && post({ type: 'focus', uids: [...focus] })) focusSig = sig; }
     for (const [uid, it] of items) {
       if (it.sent) continue;
+      if (focus && !focus.has(uid) && settings.bgPresets === false) continue; // чужие пресеты считать не просили
       if (post({ type: 'price', game, uid, item: it.raw, ctx: { ...(ctx || {}), uiLang } })) it.sent = true;
     }
   }
@@ -101,13 +106,15 @@
     game = d.game;
     if (d.ctx) ctx = d.ctx;
     for (const { uid, item } of d.items) if (!items.has(uid)) items.set(uid, { raw: item, result: null, sent: false });
+    for (const { uid, item } of d.bg || []) if (!items.has(uid)) items.set(uid, { raw: item, result: null, sent: false, bg: true });
+    if (Array.isArray(d.focus)) focus = new Set(d.focus);
     uiLang = detectUiLang();
     flush(); scheduleRender();
   });
 
   function resetPage() {
     for (const uid of items.keys()) post({ type: 'forget', uid });
-    items.clear(); ctx = null; waitInfo = null;
+    items.clear(); ctx = null; waitInfo = null; focus = null; focusSig = '';
     document.querySelectorAll('.pnp-badge').forEach((b) => b.remove());
     hideTip();
   }
@@ -141,14 +148,22 @@
     const it = items.get(uid);
     const isGemRow = it && Number(it.raw.frameType) === 4;
     let host; let inline = false;
-    if (isGemRow) { host = img.parentElement?.parentElement || img.parentElement; inline = true; }
-    else host = img.parentElement;
+    // где ценнику место: под картинкой (poe.ninja), наверху ячейки или сбоку от значка камня (Mobalytics)
+    let place = '';
+    if (isGemRow && MOBA) {
+      // строка камня с названием: ценник в конец строки; свёрнутый столбик значков: справа от значка
+      const row = img.closest('[data-socket-gem-slug]');
+      if (row && row.children.length > 1) { host = row; inline = true; place = 'pnp-inline pnp-end'; }
+      else { host = img.parentElement?.parentElement || img.parentElement; place = 'pnp-side'; }
+    } else if (isGemRow) { host = img.parentElement?.parentElement || img.parentElement; inline = true; place = 'pnp-inline'; }
+    else { host = img.parentElement; if (MOBA) place = 'pnp-top'; }
     if (!host) return null;
     let b = null;
     for (const c of host.children) if (c.classList?.contains('pnp-badge')) { b = c; break; }
     if (!b) {
       b = document.createElement('span');
-      b.className = 'pnp-badge' + (inline ? ' pnp-inline' : '');
+      b.className = 'pnp-badge' + (place ? ` ${place}` : '');
+      b.dataset.place = place;
       if (!inline && getComputedStyle(host).position === 'static') host.style.position = 'relative';
       b.addEventListener('click', (ev) => {
         const r = items.get(b.dataset.uid)?.result;
@@ -179,7 +194,7 @@
     if (it?.raw && Number(it.raw.frameType) === 4 && (!r || r.status !== 'done')) hidden = true; // обычные камни без цены не подписываем
     b.style.display = hidden ? 'none' : '';
     if (b.textContent !== text) b.textContent = text;
-    const full = 'pnp-badge' + (b.classList.contains('pnp-inline') ? ' pnp-inline ' : ' ') + cls + (r?.link ? ' pnp-link' : '');
+    const full = 'pnp-badge ' + (b.dataset.place ? `${b.dataset.place} ` : '') + cls + (r?.link ? ' pnp-link' : '');
     if (b.className !== full) b.className = full;
   }
 
@@ -265,8 +280,12 @@
       document.body.appendChild(panel);
     }
     let total = 0; let priced = 0; let count = 0; let rates = null; let league = null; let sub = false; let err = null; let sockets = 0; let guest = false;
-    for (const it of items.values()) {
-      const r = it.result; if (!r || r.status === 'skip') continue;
+    let other = 0; let otherDone = 0;
+    for (const [uid, it] of items) {
+      const r = it.result;
+      // сумма считается по выбранному пресету; остальные оцениваются в фоне и в неё не входят
+      if (focus && !focus.has(uid)) { if (it.sent && r?.status !== 'skip') { other++; if (r && ['done', 'none', 'error'].includes(r.status)) otherDone++; } continue; }
+      if (!r || r.status === 'skip') continue;
       count++;
       if (r.rates) rates = r.rates;
       if (r.league) { league = r.league; sub = sub || !!r.substituted; }
@@ -289,6 +308,7 @@
       const left = waitInfo ? Math.ceil((waitInfo.until - Date.now()) / 1000) : 0;
       if (left > 1) st += ` · ${t('wait')} ${left}s`;
     }
+    if (other) st += ` · ${t('others')}: ${otherDone}/${other}`;
     const ps = panel.querySelector('.pnp-p-status');
     ps.textContent = st;
     const reason = status.haltReason || err;
@@ -313,7 +333,7 @@
     const prev = settings; settings = { ...(settings || {}), ...(changes.settings.newValue || {}) };
     uiLang = detectUiLang();
     // изменились правила оценки — пересчитываем всё заново
-    const keys = ['minRollPct', 'status', 'leagueMode', 'leagueManual', 'maxSteps', 'refineUniques', 'priceFlasks', 'priceGems', 'tradeLang', 'enabled', 'showAugments'];
+    const keys = ['minRollPct', 'status', 'leagueMode', 'leagueManual', 'maxSteps', 'refineUniques', 'priceFlasks', 'priceGems', 'tradeLang', 'enabled', 'showAugments', 'bgPresets'];
     if (prev && keys.some((k) => prev[k] !== settings[k])) { for (const it of items.values()) { it.sent = false; it.result = null; } flush(); }
     scheduleRender();
   });

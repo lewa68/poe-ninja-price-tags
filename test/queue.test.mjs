@@ -69,3 +69,25 @@ test('сервис: сначала по одному поиску на кажд�
   assert.ok(got.includes('a:pending:1'), 'предварительная цена ушла на страницу');
   assert.ok(got.includes('a:done:99') && got.includes('b:done:99') && got.includes('u:done:99'));
 });
+
+test('сервис: вещи выбранного пресета идут раньше остальных, и очередь перестраивается при переключении', async () => {
+  const order = [];
+  const svc = new PriceService({ env: { now: () => 0, storage: { keys: async () => [] } }, getSettings: () => ({ enabled: true, useSession: false }) });
+  let gate = null; // первая задача ждёт, пока мы переключим пресет
+  const mk = (name) => ({ key: name, priority: 1, run: async () => { order.push(name); if (name === 'a1' && gate) await gate.p; return { status: 'done', value: 1 }; } });
+  const tasks = Object.fromEntries(['a1', 'a2', 'b1', 'b2', 'c1'].map((n) => [n, mk(n)]));
+  svc.engine = () => ({ pricer: { prepare: async (item) => ({ result: { status: 'queued' }, task: tasks[item] }) } });
+  const port = { postMessage: () => {}, onMessage: { addListener: (fn) => { port.emit = fn; } }, onDisconnect: { addListener: () => {} } };
+  svc.connect(port);
+  svc.paused = true;
+  port.emit({ type: 'focus', uids: ['a1', 'a2'] });
+  // чужие пресеты пришли в очередь раньше выбранного
+  for (const k of ['b1', 'c1', 'b2', 'a1', 'a2']) await svc.handlePrice(port, { game: 'poe2', uid: k, item: k });
+  gate = {}; gate.p = new Promise((r) => { gate.open = r; });
+  svc.paused = false; svc.pump();
+  await new Promise((r) => setTimeout(r, 10));
+  port.emit({ type: 'focus', uids: ['b1', 'b2'] }); // пользователь переключил пресет, пока считалась первая вещь
+  gate.open();
+  for (let i = 0; i < 50 && (svc.running || svc.tasks.size); i++) await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(order, ['a1', 'b1', 'b2', 'c1', 'a2']);
+});

@@ -19,6 +19,7 @@ const MIN_LISTINGS = 3;      // один-два лота на весь рыно�
 const FEW_LISTINGS = 6;      // при таком улове более строгая ступень почти наверняка пуста: её не проверяем
 const REFINE_UNIQUE_MIN = 1; // в основной валюте (divine): уники дешевле на трейде по роллам не уточняем
 
+const dataLangIsEn = (c) => c.dataLang === 'en';
 const hasCyr = (s) => /[А-Яа-яЁё]/.test(String(s || ''));
 
 export function detectLang(d) {
@@ -90,7 +91,7 @@ export class Pricer {
     if (item.kind === 'currency' || (item.kind === 'gem' && item.lineage)) {
       if (item.kind === 'gem' && !c.settings.priceGems) return { result: { ...base, status: 'skip' } };
       const name = await this.enName(item.baseType || item.typeLine, c.dataLang);
-      const rec = ex?.byName.get(String(name).toLowerCase());
+      const rec = ex?.find(name);
       if (!rec) return { result: { ...base, status: 'none', source: 'exchange', note: 'no-economy' } };
       const link = this.game.ninja.economyUrl?.(c.league, rec.type, rec.detailsId) || null;
       return { result: { ...base, status: 'done', source: 'exchange', value: rec.value, exchangeType: rec.type, link, linkKind: link ? 'ninja' : undefined } };
@@ -103,7 +104,7 @@ export class Pricer {
     if (c.settings.showAugments && item.augments.length && ex) {
       for (const a of item.augments) {
         const name = await this.enName(a.name, c.dataLang);
-        const rec = ex.byName.get(String(name).toLowerCase());
+        const rec = ex.find(name);
         augments.push({ name: a.name, value: rec ? rec.value : null });
       }
     }
@@ -117,6 +118,8 @@ export class Pricer {
       const enBase = await this.enName(item.baseType, c.dataLang);
       ninja = u ? (u.byKey.get(`${enNameU}|${enBase}`.toLowerCase()) || u.byName.get(String(enNameU).toLowerCase())) : null;
       if (ninja) { base.ninjaValue = ninja.value; base.ninjaListings = ninja.listingCount; }
+      // источник мог не знать базу уника: берём её у poe.ninja
+      if (ninja?.baseType && !item.baseType) { item.baseType = dataLangIsEn(c) ? ninja.baseType : ''; if (item.baseType) base.title = [item.name, item.baseType].filter(Boolean).join(' '); }
     }
     const makePlan = (tier) => {
       const budget = Math.min(BUDGET.auth, this.trade.authBudget ?? BUDGET.auth);
@@ -143,7 +146,7 @@ export class Pricer {
     const preliminary = ninja ? { ...base, status: plan.steps.length ? 'pending' : 'done', source: 'ninja', value: ninja.value } : null;
     if (preliminary) {
       // пока идёт уточнение, ценник уже ведёт на все лоты этого уника
-      const q = { status: { option: c.settings.status }, name: item.name, type: item.baseType, stats: [{ type: 'and', filters: [] }] };
+      const q = { status: { option: c.settings.status }, name: item.name, ...(item.baseType ? { type: item.baseType } : {}), stats: [{ type: 'and', filters: [] }] };
       preliminary.link = await this.trade.pageUrl(q, c.league, c.dataLang, c.tradeLang).catch(() => null);
       if (plan.steps.length === 0) return { result: preliminary };
     }
@@ -247,7 +250,7 @@ export class Pricer {
     const link = st.lastQuery ? await this.trade.pageUrl(st.lastQuery, c.league, c.dataLang, c.tradeLang).catch(() => null) : null;
     if (ninja) {
       // с такими роллами на трейде пусто: оставляем цену poe.ninja, а ссылку ведём на все лоты этого уника
-      const q = { status: { option: c.settings.status }, name: item.name, type: item.baseType, stats: [{ type: 'and', filters: [] }] };
+      const q = { status: { option: c.settings.status }, name: item.name, ...(item.baseType ? { type: item.baseType } : {}), stats: [{ type: 'and', filters: [] }] };
       const all = await this.trade.pageUrl(q, c.league, c.dataLang, c.tradeLang).catch(() => link);
       return { ...base, status: 'done', source: 'ninja', value: ninja.value, link: all, note: 'no-listings', noTrade: true, tier };
     }

@@ -16,6 +16,7 @@ export const DEFAULTS = {
   cacheHours: 6,
   displayCurrency: 'auto', // auto | divine | exalted | chaos
   showPanel: true,
+  bgPresets: true,         // Mobalytics: оценивать и невыбранные пресеты билда, после выбранного
   sv: 2,                   // версия набора настроек, для переноса старых значений
   autoUpdate: true,        // ставить новые выпуски с GitHub без вопросов
 };

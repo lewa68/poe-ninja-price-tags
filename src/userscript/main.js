@@ -3,6 +3,7 @@
 /* global GM_addStyle, GM_addElement, GM_registerMenuCommand, GM_openInTab */
 import contentCss from '../content/content.css';
 import bridgeSource from '../content/bridge.js?raw';
+import bridgeMobalytics from '../content/bridge-mobalytics.js?raw';
 import { GAMES } from '../core/games.js';
 import { DEFAULTS, loadSettings } from '../core/settings.js';
 import { PriceService } from '../core/service.js';
@@ -11,9 +12,11 @@ import { chrome, platformFetch, dataStore, setMessageHandler, setPortHandler } f
 import { openSettings } from './settingsUi.js';
 
 // Запускаемся один раз. Во фреймы скрипт не попадает из-за @noframes в заголовке; сравнивать window.top с window
-// здесь нельзя: менеджер скриптов подсовывает вместо window обёртку.
-if (!document.documentElement.dataset.pnpUserscript) {
-  document.documentElement.dataset.pnpUserscript = '1';
+// здесь нельзя: менеджер скриптов подсовывает вместо window обёртку. Метку ставим на окно, а не в разметку:
+// сайты на React сверяют разметку с серверной и на лишний атрибут ругаются.
+const pageWindow = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
+if (!pageWindow.__pnpUserscript) {
+  pageWindow.__pnpUserscript = true;
 
   let settings = { ...DEFAULTS };
   const ready = loadSettings().then((s) => { settings = s; });
@@ -46,8 +49,9 @@ if (!document.documentElement.dataset.pnpUserscript) {
   try { GM_addStyle(contentCss); } catch { const st = document.createElement('style'); st.textContent = contentCss; document.head.appendChild(st); }
 
   // Предметы лежат в памяти самой страницы, поэтому читающая их часть обязана работать в её контексте.
-  try { GM_addElement('script', { textContent: bridgeSource }); }
-  catch { const sc = document.createElement('script'); sc.textContent = bridgeSource; (document.head || document.documentElement).appendChild(sc); sc.remove(); }
+  const bridge = /(^|\.)mobalytics\.gg$/.test(location.hostname) ? bridgeMobalytics : bridgeSource;
+  try { GM_addElement('script', { textContent: bridge }); }
+  catch { const sc = document.createElement('script'); sc.textContent = bridge; (document.head || document.documentElement).appendChild(sc); sc.remove(); }
 
   try { ready.then(() => GM_registerMenuCommand(S[lang(settings)].p_open, openSettings)); } catch { /* меню нет — настройки открываются из панели */ }
 }

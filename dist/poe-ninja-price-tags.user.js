@@ -1,12 +1,13 @@
 // ==UserScript==
 // @name         poe.ninja Price Tags
-// @name:ru      poe.ninja Price Tags: цены на предметы в билдах
+// @name:ru      poe.ninja Price Tags: цены на предметы в билдах poe.ninja и Mobalytics
 // @namespace    https://github.com/lewa68/poe-ninja-price-tags
-// @version      0.3.1
-// @description  Price tags on items in poe.ninja builds (PoE 2): trade listings plus the poe.ninja economy.
-// @description:ru Ценники на предметах в билдах poe.ninja (PoE 2): лоты трейда и экономика poe.ninja.
+// @version      0.4.0
+// @description  Price tags on items in poe.ninja and Mobalytics builds (PoE 2): trade listings plus the poe.ninja economy.
+// @description:ru Ценники на предметах в билдах poe.ninja и Mobalytics (PoE 2): лоты трейда и экономика poe.ninja.
 // @author       lewa68
 // @match        https://poe.ninja/*
+// @match        https://mobalytics.gg/*
 // @icon         https://raw.githubusercontent.com/lewa68/poe-ninja-price-tags/main/icons/icon48.png
 // @homepageURL  https://github.com/lewa68/poe-ninja-price-tags
 // @supportURL   https://github.com/lewa68/poe-ninja-price-tags/issues
@@ -23,6 +24,7 @@
 // @grant        unsafeWindow
 // @connect      pathofexile2.com
 // @connect      pathofexile.com
+// @connect      poe.ninja
 // @run-at       document-idle
 // @noframes
 // ==/UserScript==
@@ -155,7 +157,7 @@
         return page;
       },
       sendMessage: async (msg) => messageHandler(msg),
-      getManifest: () => ({ name: "poe.ninja Price Tags", version: true ? "0.3.1" : "0.0.0" })
+      getManifest: () => ({ name: "poe.ninja Price Tags", version: true ? "0.4.0" : "0.0.0" })
     },
     storage: {
       sync: {
@@ -180,7 +182,7 @@
   }
 
   // src/content/content.css
-  var content_default = '.pnp-badge {\n  all: initial;\n  position: absolute; left: 50%; bottom: 2px; transform: translateX(-50%);\n  z-index: 5; box-sizing: border-box; max-width: calc(100% + 12px);\n  padding: 1px 5px; border-radius: 3px;\n  font: 600 11px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;\n  white-space: nowrap; letter-spacing: 0.01em;\n  color: #d9dde3; background: rgba(8, 10, 14, 0.88); border: 1px solid rgba(255, 255, 255, 0.14);\n  pointer-events: auto; cursor: default; user-select: none;\n  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);\n}\n.pnp-badge.pnp-link { cursor: pointer; }\n.pnp-badge.pnp-link:hover { border-color: rgba(255, 255, 255, 0.5); }\n.pnp-badge.pnp-inline { position: static; transform: none; margin-left: 8px; flex: 0 0 auto; display: inline-block; }\n.pnp-badge.pnp-s-wait { color: #7d8794; font-weight: 500; }\n.pnp-badge.pnp-s-work { color: #8ab4f8; }\n.pnp-badge.pnp-s-none { color: #7d8794; }\n.pnp-badge.pnp-s-err { color: #ff8a80; border-color: rgba(255, 138, 128, 0.5); }\n.pnp-badge.pnp-t0 { color: #aab2bd; }\n.pnp-badge.pnp-t1 { color: #e6e9ee; }\n.pnp-badge.pnp-t2 { color: #f3d98b; border-color: rgba(243, 217, 139, 0.35); }\n.pnp-badge.pnp-t3 { color: #ffb648; border-color: rgba(255, 182, 72, 0.55); }\n.pnp-badge.pnp-t4 { color: #ff7a59; border-color: rgba(255, 122, 89, 0.7); background: rgba(40, 10, 4, 0.92); }\n.pnp-badge.pnp-refining { border-style: dashed; }\n.pnp-badge.pnp-notrade { border-style: dotted; opacity: 0.85; }\n\n.pnp-tip {\n  all: initial;\n  position: absolute; z-index: 2147483000; box-sizing: border-box; width: max-content; max-width: 360px;\n  padding: 10px 12px; border-radius: 6px;\n  font: 400 12px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;\n  color: #d9dde3; background: #0c0f14; border: 1px solid #2a313b; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.6);\n  pointer-events: none;\n}\n.pnp-tip > div { display: block; }\n.pnp-tip .pnp-tip-title { font-weight: 600; color: #fff; margin-bottom: 2px; }\n.pnp-tip .pnp-tip-price { font-size: 14px; font-weight: 700; color: #f3d98b; margin-bottom: 4px; }\n.pnp-tip .pnp-tip-hdr { margin-top: 8px; font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: #7d8794; }\n.pnp-tip .pnp-tip-mods > div { display: block; }\n.pnp-tip .pnp-tip-note { margin-top: 4px; color: #8ab4f8; }\n.pnp-tip .pnp-tip-foot { margin-top: 8px; color: #7d8794; font-size: 11px; }\n.pnp-tip .pnp-dim { color: #6b7480; }\n.pnp-tip .pnp-warn { color: #ff8a80; }\n\n.pnp-panel {\n  all: initial;\n  position: fixed; right: 16px; bottom: 16px; z-index: 2147482000; box-sizing: border-box; width: 268px;\n  font: 400 12px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;\n  color: #d9dde3; background: #0c0f14; border: 1px solid #2a313b; border-radius: 8px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);\n}\n.pnp-panel div { display: block; }\n.pnp-panel .pnp-p-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px 8px 12px; border-bottom: 1px solid #1c222b; }\n.pnp-panel .pnp-p-title { font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.07em; color: #9aa4b1; }\n.pnp-panel button {\n  all: initial; font: 500 11px/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #d9dde3; cursor: pointer;\n  padding: 6px 8px; border-radius: 4px; background: #1a2029; border: 1px solid #2a313b;\n}\n.pnp-panel button:hover { background: #232b36; }\n.pnp-panel .pnp-p-min { padding: 2px 7px; background: transparent; border-color: transparent; color: #9aa4b1; }\n.pnp-panel .pnp-p-body { padding: 10px 12px 12px; }\n.pnp-panel .pnp-p-total { font-size: 22px; font-weight: 700; color: #f3d98b; line-height: 1.2; }\n.pnp-panel .pnp-p-sub { color: #7d8794; font-size: 11px; margin-top: 2px; }\n.pnp-panel .pnp-p-status { margin-top: 8px; }\n.pnp-panel .pnp-p-status.pnp-warn { color: #ff8a80; }\n.pnp-panel .pnp-p-league { color: #7d8794; font-size: 11px; margin-top: 2px; }\n.pnp-panel .pnp-p-note { color: #c9a45c; font-size: 11px; margin-top: 4px; line-height: 1.35; }\n.pnp-panel .pnp-p-btns { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }\n.pnp-panel.pnp-collapsed { width: auto; }\n.pnp-panel.pnp-collapsed .pnp-p-body { display: none; }\n.pnp-panel.pnp-collapsed .pnp-p-head { border-bottom: 0; gap: 8px; }\n.pnp-panel.pnp-collapsed .pnp-p-title { color: #f3d98b; font-size: 13px; text-transform: none; letter-spacing: 0; }\n.pnp-panel .pnp-p-login { display: block; box-sizing: border-box; text-align: center; margin-top: 6px; width: 100%; background: #2a3340; color: #e6d3a3; border: 1px solid #5b4a26; border-radius: 4px; padding: 4px 8px; font: inherit; font-size: 11px; cursor: pointer; }\n.pnp-panel .pnp-p-login:hover { background: #343f4f; }\n';
+  var content_default = '.pnp-badge {\n  all: initial;\n  position: absolute; left: 50%; bottom: 2px; transform: translateX(-50%);\n  z-index: 5; box-sizing: border-box; max-width: calc(100% + 12px);\n  padding: 1px 5px; border-radius: 3px;\n  font: 600 11px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;\n  white-space: nowrap; letter-spacing: 0.01em;\n  color: #d9dde3; background: rgba(8, 10, 14, 0.88); border: 1px solid rgba(255, 255, 255, 0.14);\n  pointer-events: auto; cursor: default; user-select: none;\n  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);\n}\n/* Mobalytics: внизу ячейки стоят кнопка трейда и номер приоритета, поэтому ценник живёт наверху */\n.pnp-badge.pnp-top { top: 2px; bottom: auto; max-width: none; padding: 0 4px; font-size: 10px; line-height: 1.4; }\n/* Mobalytics: у строки камня с названием ценник уходит в конец строки (pnp-end), у свёрнутого столбика значков встаёт справа от значка */\n.pnp-badge.pnp-side { left: calc(100% + 6px); top: 50%; bottom: auto; max-width: none; transform: translateY(-50%); padding: 0 4px; font-size: 10px; line-height: 1.4; }\n.pnp-badge.pnp-link { cursor: pointer; }\n.pnp-badge.pnp-link:hover { border-color: rgba(255, 255, 255, 0.5); }\n.pnp-badge.pnp-inline { position: static; transform: none; margin-left: 8px; flex: 0 0 auto; display: inline-block; }\n.pnp-badge.pnp-inline.pnp-end { margin-left: auto; max-width: none; padding: 0 4px; font-size: 10px; line-height: 1.4; }\n.pnp-badge.pnp-s-wait { color: #7d8794; font-weight: 500; }\n.pnp-badge.pnp-s-work { color: #8ab4f8; }\n.pnp-badge.pnp-s-none { color: #7d8794; }\n.pnp-badge.pnp-s-err { color: #ff8a80; border-color: rgba(255, 138, 128, 0.5); }\n.pnp-badge.pnp-t0 { color: #aab2bd; }\n.pnp-badge.pnp-t1 { color: #e6e9ee; }\n.pnp-badge.pnp-t2 { color: #f3d98b; border-color: rgba(243, 217, 139, 0.35); }\n.pnp-badge.pnp-t3 { color: #ffb648; border-color: rgba(255, 182, 72, 0.55); }\n.pnp-badge.pnp-t4 { color: #ff7a59; border-color: rgba(255, 122, 89, 0.7); background: rgba(40, 10, 4, 0.92); }\n.pnp-badge.pnp-refining { border-style: dashed; }\n.pnp-badge.pnp-notrade { border-style: dotted; opacity: 0.85; }\n\n.pnp-tip {\n  all: initial;\n  position: absolute; z-index: 2147483000; box-sizing: border-box; width: max-content; max-width: 360px;\n  padding: 10px 12px; border-radius: 6px;\n  font: 400 12px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;\n  color: #d9dde3; background: #0c0f14; border: 1px solid #2a313b; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.6);\n  pointer-events: none;\n}\n.pnp-tip > div { display: block; }\n.pnp-tip .pnp-tip-title { font-weight: 600; color: #fff; margin-bottom: 2px; }\n.pnp-tip .pnp-tip-price { font-size: 14px; font-weight: 700; color: #f3d98b; margin-bottom: 4px; }\n.pnp-tip .pnp-tip-hdr { margin-top: 8px; font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: #7d8794; }\n.pnp-tip .pnp-tip-mods > div { display: block; }\n.pnp-tip .pnp-tip-note { margin-top: 4px; color: #8ab4f8; }\n.pnp-tip .pnp-tip-foot { margin-top: 8px; color: #7d8794; font-size: 11px; }\n.pnp-tip .pnp-dim { color: #6b7480; }\n.pnp-tip .pnp-warn { color: #ff8a80; }\n\n.pnp-panel {\n  all: initial;\n  position: fixed; right: 16px; bottom: 16px; z-index: 2147482000; box-sizing: border-box; width: 268px;\n  font: 400 12px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;\n  color: #d9dde3; background: #0c0f14; border: 1px solid #2a313b; border-radius: 8px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);\n}\n.pnp-panel div { display: block; }\n.pnp-panel .pnp-p-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px 8px 12px; border-bottom: 1px solid #1c222b; }\n.pnp-panel .pnp-p-title { font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.07em; color: #9aa4b1; }\n.pnp-panel button {\n  all: initial; font: 500 11px/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #d9dde3; cursor: pointer;\n  padding: 6px 8px; border-radius: 4px; background: #1a2029; border: 1px solid #2a313b;\n}\n.pnp-panel button:hover { background: #232b36; }\n.pnp-panel .pnp-p-min { padding: 2px 7px; background: transparent; border-color: transparent; color: #9aa4b1; }\n.pnp-panel .pnp-p-body { padding: 10px 12px 12px; }\n.pnp-panel .pnp-p-total { font-size: 22px; font-weight: 700; color: #f3d98b; line-height: 1.2; }\n.pnp-panel .pnp-p-sub { color: #7d8794; font-size: 11px; margin-top: 2px; }\n.pnp-panel .pnp-p-status { margin-top: 8px; }\n.pnp-panel .pnp-p-status.pnp-warn { color: #ff8a80; }\n.pnp-panel .pnp-p-league { color: #7d8794; font-size: 11px; margin-top: 2px; }\n.pnp-panel .pnp-p-note { color: #c9a45c; font-size: 11px; margin-top: 4px; line-height: 1.35; }\n.pnp-panel .pnp-p-btns { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }\n.pnp-panel.pnp-collapsed { width: auto; }\n.pnp-panel.pnp-collapsed .pnp-p-body { display: none; }\n.pnp-panel.pnp-collapsed .pnp-p-head { border-bottom: 0; gap: 8px; }\n.pnp-panel.pnp-collapsed .pnp-p-title { color: #f3d98b; font-size: 13px; text-transform: none; letter-spacing: 0; }\n.pnp-panel .pnp-p-login { display: block; box-sizing: border-box; text-align: center; margin-top: 6px; width: 100%; background: #2a3340; color: #e6d3a3; border: 1px solid #5b4a26; border-radius: 4px; padding: 4px 8px; font: inherit; font-size: 11px; cursor: pointer; }\n.pnp-panel .pnp-p-login:hover { background: #343f4f; }\n';
 
   // raw:/home/user/workspace/poe-ninja-prices/src/content/bridge.js
   var bridge_default = `// Работает в контексте самой страницы poe.ninja. Достаёт данные предметов,
@@ -301,6 +303,9 @@
   schedule(false);
 })();
 `;
+
+  // raw:/home/user/workspace/poe-ninja-prices/src/content/bridge-mobalytics.js
+  var bridge_mobalytics_default = "// Работает в контексте страницы mobalytics.gg. Достаёт предметы билда из данных, которые сайт уже держит\n// в памяти: видимые на странице и те, что лежат в остальных пресетах. Своих запросов не делает.\n(() => {\n  if (window.__pnpBridge) return;\n  window.__pnpBridge = true;\n  const SRC = 'pnp-bridge';\n  const PATH_RE = /^\\/(?:[a-z]{2}(?:-[a-z]{2,4})?\\/)?poe-2\\//;\n  const SEL = 'img[src*=\"/2DItems/\"]';\n\n  const fiberOf = (el) => { for (const k in el) if (k.startsWith('__reactFiber$')) return el[k]; return null; };\n  const isGear = (o) => !!o && typeof o === 'object' && typeof o.itemClassSlug === 'string' && typeof o.iconURL === 'string';\n  const isJewel = (o) => !!o && typeof o === 'object' && typeof o.jewelSlug === 'string' && typeof o.iconURL === 'string';\n  // CDN подставляет перед путём /cdn-cgi/image/<параметры>/, сравниваем без этой приставки\n  const iconPath = (u) => new URL(u, location.href).pathname.replace(/^\\/cdn-cgi\\/image\\/[^/]+/, '');\n  const sameIcon = (a, b) => { try { return iconPath(a) === iconPath(b); } catch { return a === b; } };\n\n  // Что нарисовано этой картинкой: вещь из экипировки, самоцвет из дерева или родовой камень.\n  function find(img) {\n    let f = fiberOf(img); let depth = 0; let tip = null;\n    while (f && depth < 16) {\n      const p = f.memoizedProps;\n      if (p && typeof p === 'object') {\n        if (!tip && p.data && typeof p.data === 'object' && typeof p.data.title === 'string') tip = p.data;\n        if (isGear(p.item)) return sameIcon(p.item.iconURL, img.src) ? { kind: 'gear', item: p.item, runes: p.runes, tip } : null;\n        const j = isJewel(p.jewelsState) ? p.jewelsState : (isJewel(p.item) ? p.item : null);\n        if (j) return sameIcon(j.iconURL, img.src) ? { kind: 'jewel', item: j, tip } : null;\n      }\n      f = f.return; depth++;\n    }\n    if (tip && tip.type === 'supportSkillGems' && /\\/Lineage\\//.test(img.src)) return { kind: 'gem', item: { title: tip.title, iconURL: img.src }, tip };\n    return null;\n  }\n\n  // Хранилище документа: в нём все пресеты билда и отметка, какой выбран.\n  function docState(img) {\n    let f = fiberOf(img); let depth = 0;\n    while (f && depth < 120) {\n      const ds = f.memoizedProps?.documentState;\n      if (ds && typeof ds === 'object' && ds.document) return ds;\n      f = f.return; depth++;\n    }\n    return null;\n  }\n\n  function variantSlots(v) {\n    const out = [];\n    const push = (s) => { if (s && typeof s === 'object' && isGear(s.commonItem)) out.push({ kind: 'gear', item: s.commonItem, runes: s.runes }); };\n    for (const val of Object.values(v?.equipment || {})) {\n      if (!val || typeof val !== 'object' || Array.isArray(val)) continue;\n      if ('commonItem' in val) push(val);\n      else for (const sub of Object.values(val)) push(sub); // наборы оружия: set1, set2\n    }\n    for (const j of v?.passiveTree?.jewels || []) if (isJewel(j)) out.push({ kind: 'jewel', item: j });\n    return out;\n  }\n\n  function hash(str) {\n    let h1 = 0xdeadbeef, h2 = 0x41c6ce57;\n    for (let i = 0; i < str.length; i++) { const c = str.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); }\n    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);\n    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);\n    return (h2 >>> 0).toString(36) + (h1 >>> 0).toString(36);\n  }\n  const linesOf = (it) => (it.explicitDescriptions || []).map((d) => d && d.description).filter((x) => typeof x === 'string' && x.trim());\n  // Одинаковые вещи в разных пресетах получают один и тот же ключ: цена ищется один раз.\n  function keyOf(slot) {\n    const it = slot.item;\n    if (slot.kind === 'gem') return `mb${hash(`gem|${it.title}`)}`;\n    return `mb${hash(JSON.stringify([slot.kind, it.slug || it.jewelSlug, !!it.isUnique, linesOf(it), it.poe2TradeRequest?.url || '', (slot.runes || []).map((r) => r && r.slug)]))}`;\n  }\n\n  // Mobalytics сам строит ссылку на трейд: в ней лига, категория и статы с нижними границами.\n  const decoded = new Map();\n  async function decode(url) {\n    if (!url) return null;\n    if (decoded.has(url)) return decoded.get(url);\n    let res = null;\n    try {\n      const m = /\\/trade\\/search\\/[^/]+\\/([^/]+)\\/([^/?#]+)/.exec(url);\n      const bin = atob(m[2].replace(/-/g, '+').replace(/_/g, '/'));\n      const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));\n      const text = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();\n      res = { league: decodeURIComponent(m[1]), query: JSON.parse(text) };\n    } catch { /* ссылка другого вида: обойдёмся названием и модами */ }\n    decoded.set(url, res);\n    return res;\n  }\n\n  const SMALL = new Set(['of', 'the', 'to', 'and', 'in']);\n  const titleCase = (slug) => String(slug || '').split('-').filter(Boolean).map((w, i) => (i && SMALL.has(w) ? w : w[0].toUpperCase() + w.slice(1))).join(' ');\n  let league = null;\n\n  async function toRaw(slot, uid) {\n    const it = slot.item;\n    if (slot.kind === 'gem') return { id: uid, icon: it.iconURL, typeLine: it.title, baseType: it.title, frameType: 4, support: true, pnpLineage: true };\n    const dq = await decode(it.poe2TradeRequest?.url);\n    const q = dq?.query || {};\n    if (dq?.league) league = dq.league;\n    const unique = !!it.isUnique;\n    const jewel = slot.kind === 'jewel';\n    const lines = linesOf(it);\n    const stats = [];\n    for (const g of q.stats || []) if (!g.type || g.type === 'and') for (const f of g.filters || []) if (f && f.id && !f.disabled) stats.push({ id: f.id, min: f.value?.min, max: f.value?.max });\n    const title = slot.tip?.title || '';\n    let name = ''; let base = '';\n    if (unique) { name = it.name || q.name || title; base = slot.tip?.poe2BaseName || q.type || ''; }\n    else base = it.name || q.type || (jewel ? title : '');\n    return {\n      id: uid, icon: it.iconURL, name, typeLine: base, baseType: base, frameType: unique ? 3 : 2,\n      explicitMods: lines,\n      // точных значений нет (самоцветы, вещи без описания): берём статы из запроса Mobalytics\n      pnpStats: !unique && !lines.length ? stats : [],\n      pnpCategory: q.filters?.type_filters?.filters?.category?.option || null,\n      pnpSlug: unique ? null : (it.jewelSlug || it.slug || null),\n      pnpNoProps: true,\n      inventoryId: jewel ? 'PassiveJewels' : (/flask$/.test(it.itemClassSlug || '') ? 'Flask' : ''),\n      corrupted: (it.modifiers || []).includes('Corrupted'),\n      socketedItems: (slot.runes || []).filter((r) => r && r.slug).map((r) => ({ typeLine: titleCase(r.slug), frameType: 5 })),\n    };\n  }\n\n  window.__pnpBridgeApi = { toRaw, variantSlots, keyOf }; // для проверок из консоли и тестов\n\n  const sent = new Set(); let lastPage = ''; let lastSig = ''; let busy = false; let again = false; let timer = null;\n\n  async function scan() {\n    timer = null;\n    if (busy) { again = true; return; }\n    busy = true;\n    try {\n      if (!PATH_RE.test(location.pathname)) return;\n      const page = location.origin + location.pathname; // выбранный пресет живёт в параметрах адреса, страница та же\n      if (page !== lastPage) { lastPage = page; sent.clear(); lastSig = ''; }\n      const batch = []; const bg = []; const focus = new Set(); const counts = new Map(); let anchor = null;\n      const uidFor = (slot, seen) => { const k = keyOf(slot); const n = seen.get(k) || 0; seen.set(k, n + 1); return `${k}#${n}`; };\n      for (const img of document.querySelectorAll(SEL)) {\n        let slot = null;\n        try { slot = find(img); } catch { /* другая версия сайта — пропустим */ }\n        const w = slot ? img.getBoundingClientRect().width : 0;\n        // мелкие значки в списке приоритетов повторяют экипировку: ценник там только мешает\n        if (!slot || !w || (w < 30 && slot.kind !== 'gem')) { if (img.dataset.pnpUid) delete img.dataset.pnpUid; continue; }\n        const uid = uidFor(slot, counts);\n        if (img.dataset.pnpUid !== uid) img.dataset.pnpUid = uid;\n        focus.add(uid);\n        if (slot.kind === 'gear' && !anchor) anchor = img;\n        if (!sent.has(uid)) { sent.add(uid); batch.push({ uid, item: await toRaw(slot, uid) }); }\n      }\n      // остальные пресеты: выбранный целиком (вместе со вторым набором оружия) на виду, прочие в фоне\n      try {\n        const ds = anchor && docState(anchor);\n        const active = new Set(ds?.activeVariantIds || []);\n        for (const v of ds?.document?.data?.buildVariants?.values || []) {\n          const seen = new Map(); const on = active.has(v.id);\n          for (const slot of variantSlots(v)) {\n            const uid = uidFor(slot, seen);\n            if (on) focus.add(uid);\n            if (!sent.has(uid)) { sent.add(uid); (on ? batch : bg).push({ uid, item: await toRaw(slot, uid) }); }\n          }\n        }\n      } catch { /* без остальных пресетов тоже работаем */ }\n      const sig = [...focus].sort().join('|');\n      if (batch.length || bg.length || sig !== lastSig) {\n        lastSig = sig;\n        window.postMessage({ source: SRC, type: 'items', game: 'poe2', href: page, items: batch, bg, focus: [...focus], ctx: { league: league || '' } }, location.origin);\n      }\n    } finally {\n      busy = false;\n      if (again) { again = false; schedule(); }\n    }\n  }\n\n  const schedule = () => { if (!timer) timer = setTimeout(scan, 400); };\n  new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });\n  window.addEventListener('message', (e) => {\n    if (e.source !== window || !e.data || e.data.source !== 'pnp-content') return;\n    if (e.data.type === 'rescan') { sent.clear(); lastSig = ''; schedule(); }\n  });\n  setInterval(schedule, 2000); // переключение пресета иногда меняет только данные, без новых узлов\n  schedule();\n})();\n";
 
   // src/core/games.js
   var LANG_PREFIX = { en: "", ru: "/ru" };
@@ -511,6 +516,8 @@
     displayCurrency: "auto",
     // auto | divine | exalted | chaos
     showPanel: true,
+    bgPresets: true,
+    // Mobalytics: оценивать и невыбранные пресеты билда, после выбранного
     sv: 2,
     // версия набора настроек, для переноса старых значений
     autoUpdate: true
@@ -1016,6 +1023,7 @@
 
   // src/core/economy.js
   var TTL_MS = 60 * 60 * 1e3;
+  var normName = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9а-яё]+/g, "");
   var Economy = class {
     constructor(game, env) {
       this.game = game;
@@ -1067,6 +1075,7 @@
       const p = (async () => {
         const n = this.game.ninja;
         const byName = /* @__PURE__ */ new Map();
+        const byNorm = /* @__PURE__ */ new Map();
         const rates = /* @__PURE__ */ new Map();
         let primary = "divine";
         let core = null;
@@ -1082,7 +1091,9 @@
               for (const l of j.lines || []) {
                 const it = names.get(l.id);
                 if (!it) continue;
-                byName.set(String(it.name).toLowerCase(), { value: l.primaryValue, type, id: l.id, name: it.name, detailsId: it.detailsId });
+                const rec = { value: l.primaryValue, type, id: l.id, name: it.name, detailsId: it.detailsId };
+                byName.set(String(it.name).toLowerCase(), rec);
+                byNorm.set(normName(it.name), rec);
                 if (type === n.currencyType) rates.set(l.id, l.primaryValue);
               }
               if (type === n.currencyType && j.core) {
@@ -1102,7 +1113,8 @@
             if (!rates.has(id)) rates.set(id, 1 / r);
           }
         }
-        return { byName, rates, primary, coreRates };
+        const find = (name) => byName.get(String(name).toLowerCase()) || byNorm.get(normName(name)) || null;
+        return { byName, find, rates, primary, coreRates };
       })();
       this.mem.set(key, p);
       p.catch(() => this.mem.delete(key));
@@ -1229,6 +1241,17 @@
   }
   var ARMOUR_LOCAL_RE = /^#%? (increased |to )?(maximum )?(armour|evasion|energy shield|ward|runic ward)/i;
   var WEAPON_LOCAL_RE = /^(adds # to # (physical|fire|cold|lightning|chaos) damage$|#% increased physical damage$|#% increased attack speed|#% to critical hit chance$|# to accuracy rating)/i;
+  var slugOf = (name) => String(name || "").toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  var slugMaps = /* @__PURE__ */ new WeakMap();
+  function typeBySlug(types, slug) {
+    let m = slugMaps.get(types);
+    if (!m) {
+      m = /* @__PURE__ */ new Map();
+      for (const t of types) m.set(slugOf(t), t);
+      slugMaps.set(types, m);
+    }
+    return m.get(slug) || null;
+  }
   function parseItem(d, game, tables) {
     const { dataIndex, enIndex, categories } = tables;
     const P = game.prop;
@@ -1244,6 +1267,10 @@
     else if (inv === "PassiveJewels" || /jewel|самоцвет/i.test(props.classText || "")) {
       kind = "jewel";
       category = "jewel";
+    } else if (d.pnpCategory) {
+      category = d.pnpCategory;
+      kind = category.split(".")[0];
+      if (kind === "flask") category = null;
     } else if (game.slotCategory[inv]) {
       category = game.slotCategory[inv];
       kind = category.split(".")[0];
@@ -1268,7 +1295,8 @@
     }
     if (kind !== "weapon" && kind !== "armour" && kind !== "accessory" && kind !== "jewel" && kind !== "flask" && kind !== "currency" && kind !== "gem") kind = "other";
     const martial = kind === "weapon" && !!props.aps && (props.dps || 0) > 0;
-    const preferLocal = kind === "armour" || martial;
+    const noProps = !!d.pnpNoProps;
+    const preferLocal = kind === "armour" || martial || noProps && kind === "weapon";
     const mods = [];
     if (kind !== "currency" && kind !== "gem") {
       for (const [field, domains, source] of MOD_SOURCES) {
@@ -1278,7 +1306,7 @@
           const mod = { text, source, ids: m ? m.ids : [], values: m ? m.values : [], value: m ? scalarValue(m.values) : null, negated: !!m?.negated };
           mod.enText = m ? enIndex.textOf(m.ids[0]) || text : text;
           const en = mod.enText.replace(/\s*\(Local\)\s*$/i, "");
-          if (source !== "implicit") {
+          if (source !== "implicit" && !noProps) {
             if (kind === "armour" && ARMOUR_LOCAL_RE.test(en) && !/global/i.test(en)) mod.inProps = true;
             if (martial && WEAPON_LOCAL_RE.test(en)) mod.inProps = true;
           }
@@ -1286,12 +1314,23 @@
         }
       }
     }
+    if (kind !== "currency" && kind !== "gem") {
+      for (const st of d.pnpStats || []) {
+        const en = enIndex.textOf(st.id) || dataIndex.textOf(st.id);
+        if (!en) continue;
+        const v = st.min ?? st.max ?? null;
+        const text = v === null ? en : en.replace(/#/g, String(v));
+        mods.push({ text, source: st.id.split(".")[0], ids: [st.id], values: v === null ? [] : [v], value: v, negated: st.min === void 0 && st.max !== void 0, enText: en, fixed: true });
+      }
+    }
+    let baseType = d.baseType || d.typeLine || "";
+    if (!baseType && d.pnpSlug && tables.types) baseType = typeBySlug(tables.types, d.pnpSlug) || "";
     const augments = (d.socketedItems || []).filter((s) => rarityOf(s) === "currency").map((s) => ({ name: s.typeLine || s.baseType, icon: s.icon }));
     return {
       uid: d.id,
       name: d.name || "",
-      typeLine: d.typeLine || "",
-      baseType: d.baseType || d.typeLine || "",
+      typeLine: d.typeLine || baseType,
+      baseType,
       rarity,
       inventoryId: inv,
       ilvl: d.ilvl || 0,
@@ -1304,7 +1343,7 @@
       martial,
       augments,
       support: !!d.support,
-      lineage: /LineageSupports|Lineage|Родов/i.test(d.properties?.[0]?.name || "") && !!d.support,
+      lineage: (!!d.pnpLineage || /LineageSupports|Lineage|Родов/i.test(d.properties?.[0]?.name || "")) && !!d.support,
       tagsText
     };
   }
@@ -1469,7 +1508,14 @@
         }
       }
       const weight = modWeight(en, build2) * (m.source === "implicit" ? 0.5 : 1);
-      out.push({ ids: m.ids, value: m.value, negated: m.negated, weight, text: m.text, source: m.source });
+      const twin = m.value !== null ? out.find((f) => f.source === m.source && f.value !== null && !f.fixed === !m.fixed && f.ids.join() === m.ids.join()) : null;
+      if (twin) {
+        twin.value += m.value;
+        twin.text += ` + ${m.text}`;
+        twin.weight = Math.max(twin.weight, weight);
+        continue;
+      }
+      out.push({ ids: m.ids, value: m.value, negated: m.negated, weight, text: m.text, source: m.source, fixed: m.fixed });
     }
     if (ele > 0) {
       const id = "pseudo.pseudo_total_elemental_resistance";
@@ -1485,13 +1531,14 @@
   function statGroups(required, optional, optionalMin, pct) {
     const groups = [];
     const and = { type: "and", filters: [] };
+    const pctOf = (f) => f.fixed ? 100 : pct;
     for (const f of required) {
-      if (f.ids.length === 1) and.filters.push(statFilter(f.ids[0], f.value, pct, f.negated));
-      else groups.push({ type: "count", value: { min: 1 }, filters: f.ids.map((id) => statFilter(id, f.value, pct, f.negated)) });
+      if (f.ids.length === 1) and.filters.push(statFilter(f.ids[0], f.value, pctOf(f), f.negated));
+      else groups.push({ type: "count", value: { min: 1 }, filters: f.ids.map((id) => statFilter(id, f.value, pctOf(f), f.negated)) });
     }
     groups.unshift(and);
     if (optional.length && optionalMin > 0) {
-      groups.push({ type: "count", value: { min: optionalMin }, filters: optional.map((f) => statFilter(f.ids[0], f.value, pct, f.negated)) });
+      groups.push({ type: "count", value: { min: optionalMin }, filters: optional.map((f) => statFilter(f.ids[0], f.value, pctOf(f), f.negated)) });
     }
     return groups;
   }
@@ -1500,9 +1547,11 @@
     const filters = {};
     if (item.rarity === "unique") {
       if (item.name) q.name = item.name;
+      if (item.baseType) q.type = item.baseType;
+    } else if ((opts.byType || !item.category) && item.baseType) {
       q.type = item.baseType;
-    } else if (opts.byType || !item.category) {
-      q.type = item.baseType;
+      if (!opts.noRarity) filters.type_filters = { filters: { rarity: { option: "nonunique" } } };
+    } else if (!item.category) {
       if (!opts.noRarity) filters.type_filters = { filters: { rarity: { option: "nonunique" } } };
     } else {
       filters.type_filters = { filters: { category: { option: item.category }, ...opts.noRarity ? {} : { rarity: { option: "nonunique" } } } };
@@ -1642,7 +1691,7 @@
       else rolls = m.value !== null;
       if (!rolls) continue;
       const en = m.enText.replace(/\s*\(Local\)\s*$/i, "");
-      F.push({ ids: m.ids, value: t && !t.ranged ? null : m.value, negated: m.negated, weight: modWeight(en, build2) + (t?.optional ? 3 : 0), text: m.text, source: m.source, optional: !!t?.optional });
+      F.push({ ids: m.ids, value: t && !t.ranged ? null : m.value, negated: m.negated, weight: modWeight(en, build2) + (t?.optional ? 3 : 0), text: m.text, source: m.source, optional: !!t?.optional, fixed: m.fixed });
     }
     F.sort((a, b) => b.weight - a.weight);
     const budget = tier === "guest" ? BUDGET.guest : authBudget;
@@ -1688,6 +1737,7 @@
   var MIN_LISTINGS = 3;
   var FEW_LISTINGS = 6;
   var REFINE_UNIQUE_MIN = 1;
+  var dataLangIsEn = (c) => c.dataLang === "en";
   var hasCyr = (s) => /[А-Яа-яЁё]/.test(String(s || ""));
   function detectLang(d) {
     const sample = [d.typeLine, d.baseType, ...(d.explicitMods || []).slice(0, 3), ...(d.implicitMods || []).slice(0, 1)].join(" ");
@@ -1774,7 +1824,7 @@
       if (item.kind === "currency" || item.kind === "gem" && item.lineage) {
         if (item.kind === "gem" && !c.settings.priceGems) return { result: { ...base, status: "skip" } };
         const name = await this.enName(item.baseType || item.typeLine, c.dataLang);
-        const rec = ex?.byName.get(String(name).toLowerCase());
+        const rec = ex?.find(name);
         if (!rec) return { result: { ...base, status: "none", source: "exchange", note: "no-economy" } };
         const link = this.game.ninja.economyUrl?.(c.league, rec.type, rec.detailsId) || null;
         return { result: { ...base, status: "done", source: "exchange", value: rec.value, exchangeType: rec.type, link, linkKind: link ? "ninja" : void 0 } };
@@ -1785,7 +1835,7 @@
       if (c.settings.showAugments && item.augments.length && ex) {
         for (const a of item.augments) {
           const name = await this.enName(a.name, c.dataLang);
-          const rec = ex.byName.get(String(name).toLowerCase());
+          const rec = ex.find(name);
           augments.push({ name: a.name, value: rec ? rec.value : null });
         }
       }
@@ -1800,6 +1850,10 @@
         if (ninja) {
           base.ninjaValue = ninja.value;
           base.ninjaListings = ninja.listingCount;
+        }
+        if (ninja?.baseType && !item.baseType) {
+          item.baseType = dataLangIsEn(c) ? ninja.baseType : "";
+          if (item.baseType) base.title = [item.name, item.baseType].filter(Boolean).join(" ");
         }
       }
       const makePlan = (tier2) => {
@@ -1822,7 +1876,7 @@
       base.mods = plan.filters.map((f) => ({ text: f.text, weight: f.weight }));
       const preliminary = ninja ? { ...base, status: plan.steps.length ? "pending" : "done", source: "ninja", value: ninja.value } : null;
       if (preliminary) {
-        const q = { status: { option: c.settings.status }, name: item.name, type: item.baseType, stats: [{ type: "and", filters: [] }] };
+        const q = { status: { option: c.settings.status }, name: item.name, ...item.baseType ? { type: item.baseType } : {}, stats: [{ type: "and", filters: [] }] };
         preliminary.link = await this.trade.pageUrl(q, c.league, c.dataLang, c.tradeLang).catch(() => null);
         if (plan.steps.length === 0) return { result: preliminary };
       }
@@ -1935,7 +1989,7 @@
       }
       const link = st.lastQuery ? await this.trade.pageUrl(st.lastQuery, c.league, c.dataLang, c.tradeLang).catch(() => null) : null;
       if (ninja) {
-        const q = { status: { option: c.settings.status }, name: item.name, type: item.baseType, stats: [{ type: "and", filters: [] }] };
+        const q = { status: { option: c.settings.status }, name: item.name, ...item.baseType ? { type: item.baseType } : {}, stats: [{ type: "and", filters: [] }] };
         const all = await this.trade.pageUrl(q, c.league, c.dataLang, c.tradeLang).catch(() => link);
         return { ...base, status: "done", source: "ninja", value: ninja.value, link: all, note: "no-listings", noTrade: true, tier };
       }
@@ -1956,6 +2010,7 @@
       this.engines = /* @__PURE__ */ new Map();
       this.ports = /* @__PURE__ */ new Set();
       this.tasks = /* @__PURE__ */ new Map();
+      this.focus = /* @__PURE__ */ new Map();
       this.seq = 0;
       this.running = null;
       this.paused = false;
@@ -2000,6 +2055,15 @@
     notify(task, patch) {
       for (const [port, uids] of task.subs) for (const uid of uids) this.send(port, { type: "update", uid, result: { ...patch, uid } });
     }
+    // Очерёдность задачи: то, что не на виду (другие пресеты билда), идёт после всего видимого.
+    rank(t) {
+      for (const [port, uids] of t.subs) {
+        const f = this.focus.get(port);
+        if (!f) return t.priority;
+        for (const uid of uids) if (f.has(uid)) return t.priority;
+      }
+      return t.priority + 100;
+    }
     async pump() {
       if (this.running || this.paused) return;
       if (this.haltedUntil > this.env.now()) {
@@ -2007,9 +2071,14 @@
         return;
       }
       let next = null;
+      let best = Infinity;
       for (const t of this.tasks.values()) {
         if (!t.subs.size) continue;
-        if (!next || t.priority < next.priority || t.priority === next.priority && t.seq < next.seq) next = t;
+        const pr = this.rank(t);
+        if (!next || pr < best || pr === best && t.seq < next.seq) {
+          next = t;
+          best = pr;
+        }
       }
       if (!next) {
         for (const [k, t] of this.tasks) if (!t.subs.size) this.tasks.delete(k);
@@ -2082,6 +2151,7 @@
     }
     dropPort(port) {
       this.ports.delete(port);
+      this.focus.delete(port);
       for (const t of this.tasks.values()) t.subs.delete(port);
       if (this.running) this.running.subs.delete(port);
     }
@@ -2110,6 +2180,9 @@
           this.paused = !!msg.value;
           this.broadcastStatus();
           if (!this.paused) this.pump();
+        } else if (msg.type === "focus") {
+          if (Array.isArray(msg.uids)) this.focus.set(port, new Set(msg.uids));
+          else this.focus.delete(port);
         } else if (msg.type === "forget") {
           for (const t of this.tasks.values()) t.subs.get(port)?.delete(msg.uid);
         } else if (msg.type === "reset") {
@@ -2138,6 +2211,8 @@
       displayCurrency: "В чём показывать цены",
       cur_auto: "Авто (div → chaos → ex)",
       showPanel: "Показывать панель с суммой билда",
+      bgPresets: "Mobalytics: оценивать и невыбранные пресеты",
+      bgPresets_h: "Выбранный пресет всегда считается первым, остальные после него. Цены уже будут на месте, когда переключишься, но поиски на трейде тратятся и на то, что ты можешь не открыть.",
       s_pricing: "Оценка",
       minRollPct: "Минимальный ролл мода:",
       minRollPct_h: "Вещь на трейде считается похожей, если её моды не ниже этой доли от модов на персонаже.",
@@ -2257,6 +2332,8 @@
       displayCurrency: "Show prices in",
       cur_auto: "Auto (div → chaos → ex)",
       showPanel: "Show the build total panel",
+      bgPresets: "Mobalytics: price the presets that are not selected too",
+      bgPresets_h: "The selected preset always goes first, the rest follow. Prices are ready when you switch, but trade searches are also spent on presets you may never open.",
       s_pricing: "Pricing",
       minRollPct: "Minimum mod roll:",
       minRollPct_h: "A listing counts as similar when its mods are at least this share of the mods on the character.",
@@ -2371,13 +2448,13 @@
   }
 
   // src/ui/options.html
-  var options_default = '<!doctype html>\n<html lang="ru">\n<head>\n<meta charset="utf-8">\n<title>poe.ninja Price Tags</title>\n<link rel="stylesheet" href="ui.css">\n</head>\n<body>\n<main>\n  <header>\n    <h1>poe.ninja Price Tags</h1>\n    <p class="lead" data-i="lead"></p>\n  </header>\n\n  <section>\n    <h2 data-i="s_general"></h2>\n    <label class="row check"><input type="checkbox" id="enabled"><span data-i="enabled"></span></label>\n    <label class="row"><span data-i="uiLang"></span>\n      <select id="uiLang"><option value="auto" data-i="auto_site"></option><option value="ru">Русский</option><option value="en">English</option></select></label>\n    <label class="row"><span data-i="tradeLang"></span>\n      <select id="tradeLang"><option value="auto" data-i="auto_trade"></option><option value="ru">Русский (pathofexile2.com/ru)</option><option value="en">English</option></select></label>\n    <label class="row"><span data-i="displayCurrency"></span>\n      <select id="displayCurrency"><option value="auto" data-i="cur_auto"></option><option value="divine">Divine</option><option value="chaos">Chaos</option><option value="exalted">Exalted</option></select></label>\n    <label class="row check"><input type="checkbox" id="showPanel"><span data-i="showPanel"></span></label>\n  </section>\n\n  <section>\n    <h2 data-i="s_pricing"></h2>\n    <label class="row"><span><span data-i="minRollPct"></span> <b id="minRollPctVal"></b></span>\n      <input type="range" id="minRollPct" min="50" max="100" step="5"></label>\n    <p class="hint" data-i="minRollPct_h"></p>\n    <label class="row"><span data-i="status"></span>\n      <select id="status"><option value="securable" data-i="st_securable"></option><option value="available" data-i="st_available"></option><option value="online" data-i="st_online"></option><option value="any" data-i="st_any"></option></select></label>\n    <label class="row"><span data-i="maxSteps"></span>\n      <select id="maxSteps"><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label>\n    <p class="hint" data-i="maxSteps_h"></p>\n    <label class="row check"><input type="checkbox" id="refineUniques"><span data-i="refineUniques"></span></label>\n    <p class="hint" data-i="refineUniques_h"></p>\n    <label class="row check"><input type="checkbox" id="priceFlasks"><span data-i="priceFlasks"></span></label>\n    <label class="row check"><input type="checkbox" id="priceGems"><span data-i="priceGems"></span></label>\n    <label class="row check"><input type="checkbox" id="showAugments"><span data-i="showAugments"></span></label>\n  </section>\n\n  <section>\n    <h2 data-i="s_league"></h2>\n    <label class="row"><span data-i="leagueMode"></span>\n      <select id="leagueMode"><option value="auto" data-i="lg_auto"></option><option value="manual" data-i="lg_manual"></option></select></label>\n    <label class="row"><span data-i="leagueManual"></span><input type="text" id="leagueManual" placeholder="Standard"></label>\n    <p class="hint" data-i="league_h"></p>\n  </section>\n\n  <section>\n    <h2 data-i="s_limits"></h2>\n    <label class="row"><span data-i="limitUsage"></span>\n      <select id="limitUsage"><option value="0.4" data-i="lu_low"></option><option value="0.7" data-i="lu_mid"></option><option value="0.9" data-i="lu_high"></option></select></label>\n    <p class="hint" data-i="limitUsage_h"></p>\n    <label class="row check"><input type="checkbox" id="useSession"><span data-i="useSession"></span></label>\n    <p class="hint" data-i="useSession_h"></p>\n    <label class="row"><span data-i="cacheHours"></span>\n      <select id="cacheHours"><option value="1">1</option><option value="3">3</option><option value="6">6</option><option value="12">12</option><option value="24">24</option></select></label>\n    <div class="btns"><button id="clearCache" type="button" data-i="clearCache"></button><button id="clearAll" type="button" data-i="clearAll"></button><span id="msg"></span></div>\n  </section>\n  <section id="update">\n    <h2 data-i="s_update"></h2>\n    <p class="upd-line" id="updLine"></p>\n    <p class="upd-state" id="updState"></p>\n    <label class="row check"><input type="checkbox" id="autoUpdate"><span data-i="autoUpdate"></span></label>\n    <div class="btns"><button id="updAct" type="button"></button><button id="updCheck" type="button" data-i="upd_check"></button><button id="updForget" type="button" data-i="upd_forget"></button></div>\n    <p class="hint" data-i="upd_h"></p>\n  </section>\n</main>\n<script src="options.js" type="module"><\/script>\n<script src="update.js" type="module"><\/script>\n</body>\n</html>\n';
+  var options_default = '<!doctype html>\n<html lang="ru">\n<head>\n<meta charset="utf-8">\n<title>poe.ninja Price Tags</title>\n<link rel="stylesheet" href="ui.css">\n</head>\n<body>\n<main>\n  <header>\n    <h1>poe.ninja Price Tags</h1>\n    <p class="lead" data-i="lead"></p>\n  </header>\n\n  <section>\n    <h2 data-i="s_general"></h2>\n    <label class="row check"><input type="checkbox" id="enabled"><span data-i="enabled"></span></label>\n    <label class="row"><span data-i="uiLang"></span>\n      <select id="uiLang"><option value="auto" data-i="auto_site"></option><option value="ru">Русский</option><option value="en">English</option></select></label>\n    <label class="row"><span data-i="tradeLang"></span>\n      <select id="tradeLang"><option value="auto" data-i="auto_trade"></option><option value="ru">Русский (pathofexile2.com/ru)</option><option value="en">English</option></select></label>\n    <label class="row"><span data-i="displayCurrency"></span>\n      <select id="displayCurrency"><option value="auto" data-i="cur_auto"></option><option value="divine">Divine</option><option value="chaos">Chaos</option><option value="exalted">Exalted</option></select></label>\n    <label class="row check"><input type="checkbox" id="showPanel"><span data-i="showPanel"></span></label>\n    <label class="row check"><input type="checkbox" id="bgPresets"><span data-i="bgPresets"></span></label>\n    <p class="hint" data-i="bgPresets_h"></p>\n  </section>\n\n  <section>\n    <h2 data-i="s_pricing"></h2>\n    <label class="row"><span><span data-i="minRollPct"></span> <b id="minRollPctVal"></b></span>\n      <input type="range" id="minRollPct" min="50" max="100" step="5"></label>\n    <p class="hint" data-i="minRollPct_h"></p>\n    <label class="row"><span data-i="status"></span>\n      <select id="status"><option value="securable" data-i="st_securable"></option><option value="available" data-i="st_available"></option><option value="online" data-i="st_online"></option><option value="any" data-i="st_any"></option></select></label>\n    <label class="row"><span data-i="maxSteps"></span>\n      <select id="maxSteps"><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label>\n    <p class="hint" data-i="maxSteps_h"></p>\n    <label class="row check"><input type="checkbox" id="refineUniques"><span data-i="refineUniques"></span></label>\n    <p class="hint" data-i="refineUniques_h"></p>\n    <label class="row check"><input type="checkbox" id="priceFlasks"><span data-i="priceFlasks"></span></label>\n    <label class="row check"><input type="checkbox" id="priceGems"><span data-i="priceGems"></span></label>\n    <label class="row check"><input type="checkbox" id="showAugments"><span data-i="showAugments"></span></label>\n  </section>\n\n  <section>\n    <h2 data-i="s_league"></h2>\n    <label class="row"><span data-i="leagueMode"></span>\n      <select id="leagueMode"><option value="auto" data-i="lg_auto"></option><option value="manual" data-i="lg_manual"></option></select></label>\n    <label class="row"><span data-i="leagueManual"></span><input type="text" id="leagueManual" placeholder="Standard"></label>\n    <p class="hint" data-i="league_h"></p>\n  </section>\n\n  <section>\n    <h2 data-i="s_limits"></h2>\n    <label class="row"><span data-i="limitUsage"></span>\n      <select id="limitUsage"><option value="0.4" data-i="lu_low"></option><option value="0.7" data-i="lu_mid"></option><option value="0.9" data-i="lu_high"></option></select></label>\n    <p class="hint" data-i="limitUsage_h"></p>\n    <label class="row check"><input type="checkbox" id="useSession"><span data-i="useSession"></span></label>\n    <p class="hint" data-i="useSession_h"></p>\n    <label class="row"><span data-i="cacheHours"></span>\n      <select id="cacheHours"><option value="1">1</option><option value="3">3</option><option value="6">6</option><option value="12">12</option><option value="24">24</option></select></label>\n    <div class="btns"><button id="clearCache" type="button" data-i="clearCache"></button><button id="clearAll" type="button" data-i="clearAll"></button><span id="msg"></span></div>\n  </section>\n  <section id="update">\n    <h2 data-i="s_update"></h2>\n    <p class="upd-line" id="updLine"></p>\n    <p class="upd-state" id="updState"></p>\n    <label class="row check"><input type="checkbox" id="autoUpdate"><span data-i="autoUpdate"></span></label>\n    <div class="btns"><button id="updAct" type="button"></button><button id="updCheck" type="button" data-i="upd_check"></button><button id="updForget" type="button" data-i="upd_forget"></button></div>\n    <p class="hint" data-i="upd_h"></p>\n  </section>\n</main>\n<script src="options.js" type="module"><\/script>\n<script src="update.js" type="module"><\/script>\n</body>\n</html>\n';
 
   // src/ui/ui.css
   var ui_default = ':root { color-scheme: dark; }\n* { box-sizing: border-box; }\nbody { margin: 0; background: #0c0f14; color: #d9dde3; font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }\nmain { max-width: 720px; margin: 0 auto; padding: 32px 24px 64px; }\nh1 { font-size: 22px; margin: 0 0 4px; color: #fff; }\nh2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: #9aa4b1; margin: 0 0 12px; font-weight: 600; }\n.lead { color: #9aa4b1; margin: 0 0 24px; }\nsection { border: 1px solid #1f2630; border-radius: 8px; padding: 16px 18px; margin-bottom: 16px; background: #10141b; }\n.row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 7px 0; }\n.row > span { flex: 1 1 auto; }\n.row.check { justify-content: flex-start; gap: 10px; cursor: pointer; }\n.row.check > span { flex: 0 1 auto; }\nselect, input[type="text"] { background: #1a2029; color: #e6e9ee; border: 1px solid #2a313b; border-radius: 5px; padding: 6px 8px; font: inherit; min-width: 220px; max-width: 320px; }\ninput[type="range"] { width: 220px; accent-color: #f3d98b; }\ninput[type="checkbox"] { width: 16px; height: 16px; accent-color: #f3d98b; }\n.hint { color: #7d8794; font-size: 12.5px; margin: 0 0 8px; }\n.btns { display: flex; gap: 8px; align-items: center; margin-top: 12px; flex-wrap: wrap; }\nbutton { background: #1a2029; color: #e6e9ee; border: 1px solid #2a313b; border-radius: 5px; padding: 7px 12px; font: inherit; cursor: pointer; }\nbutton:hover { background: #232b36; }\n#msg { color: #8fd19e; font-size: 12.5px; }\nb { color: #f3d98b; }\n/* popup */\nbody.popup { width: 300px; }\nbody.popup main { padding: 14px 16px 16px; }\nbody.popup h1 { font-size: 15px; margin-bottom: 10px; }\nbody.popup select, body.popup input[type="range"] { min-width: 0; width: 130px; }\nbody.popup .status { color: #9aa4b1; font-size: 12.5px; margin: 8px 0 10px; }\n/* обновления */\nh1 small { font-size: 12px; color: #7d8794; font-weight: 400; margin-left: 6px; }\n.upd-line { margin: 0 0 6px; color: #c5ccd6; }\n.upd-state { margin: 0 0 6px; color: #8fd19e; min-height: 1.5em; }\n.upd-state.pnp-warn { color: #e0b65c; }\n#updAct { background: #3a2f12; border-color: #7a6226; color: #f3d98b; }\n#updAct:hover { background: #4a3c17; }\n[hidden] { display: none !important; }\n.upd-note { display: block; width: 100%; margin: 0 0 10px; background: #3a2f12; border-color: #7a6226; color: #f3d98b; font-size: 12.5px; }\n/* настройка автообновления */\nbody.setup main { max-width: 620px; padding-top: 48px; }\nbody.setup h1 { font-size: 24px; margin-bottom: 8px; }\n.step { display: flex; gap: 16px; align-items: flex-start; }\n.step-n { flex: 0 0 34px; height: 34px; border-radius: 50%; background: #3a2f12; border: 1px solid #7a6226; color: #f3d98b; font-weight: 700; font-size: 16px; display: flex; align-items: center; justify-content: center; }\n.step-b { flex: 1 1 auto; min-width: 0; }\n.step h3 { margin: 4px 0 6px; font-size: 16px; color: #fff; font-weight: 600; }\n.step.is-done .step-n { background: #16301f; border-color: #2f6b45; color: #8fd19e; }\n.step.is-off { opacity: 0.45; }\n.step-ok { color: #8fd19e; margin: 10px 0 0; min-height: 0; }\n.step-ok:empty { display: none; }\nbutton.primary { background: #3a2f12; border-color: #7a6226; color: #f3d98b; font-weight: 600; padding: 9px 18px; }\nbutton.primary:hover { background: #4a3c17; }\nbutton:disabled { opacity: 0.5; cursor: default; }\n.mock { display: inline-flex; flex-direction: column; gap: 6px; background: #f1f3f7; border-radius: 8px; padding: 10px; margin: 4px 0 2px; }\n.mock span { background: #d3e3fd; color: #1f2a44; border-radius: 16px; padding: 5px 22px; font-size: 12.5px; text-align: center; }\n.mock span.pick { outline: 3px solid #e0b65c; outline-offset: 1px; font-weight: 700; }\n.step.is-done .mock, #step2.is-done .hint { display: none; }\n.done { color: #8fd19e; font-size: 16px; margin: 20px 0 0; }\n#step0 .step-n { background: #3a1c12; border-color: #8a4a26; color: #f0a070; }\n.s0list { margin: 6px 0 10px; padding-left: 20px; color: #c5ccd6; }\n.s0list li { margin: 3px 0; }\n#flagUrl { background: #1a2029; border: 1px solid #2a313b; border-radius: 5px; padding: 6px 8px; font-size: 12.5px; user-select: all; }\n';
 
   // src/userscript/settingsUi.js
-  var FIELDS = ["enabled", "uiLang", "tradeLang", "displayCurrency", "showPanel", "minRollPct", "status", "maxSteps", "refineUniques", "priceFlasks", "priceGems", "showAugments", "leagueMode", "leagueManual", "limitUsage", "useSession", "cacheHours"];
+  var FIELDS = ["enabled", "uiLang", "tradeLang", "displayCurrency", "showPanel", "bgPresets", "minRollPct", "status", "maxSteps", "refineUniques", "priceFlasks", "priceGems", "showAugments", "leagueMode", "leagueManual", "limitUsage", "useSession", "cacheHours"];
   var EXTRA = {
     ru: { close: "Закрыть", lead: "Ценники на предметах в билдах poe.ninja. Скрипт обновляется сам через менеджер скриптов.", ver: "версия", enabled: "Скрипт включён" },
     en: { close: "Close", lead: "Price tags on items in poe.ninja builds. The script updates itself through the userscript manager.", ver: "version", enabled: "Script enabled" }
@@ -2460,8 +2537,9 @@
   }
 
   // src/userscript/main.js
-  if (!document.documentElement.dataset.pnpUserscript) {
-    document.documentElement.dataset.pnpUserscript = "1";
+  var pageWindow = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
+  if (!pageWindow.__pnpUserscript) {
+    pageWindow.__pnpUserscript = true;
     let settings = { ...DEFAULTS };
     const ready = loadSettings().then((s) => {
       settings = s;
@@ -2503,11 +2581,12 @@
       st.textContent = content_default;
       document.head.appendChild(st);
     }
+    const bridge = /(^|\.)mobalytics\.gg$/.test(location.hostname) ? bridge_mobalytics_default : bridge_default;
     try {
-      GM_addElement("script", { textContent: bridge_default });
+      GM_addElement("script", { textContent: bridge });
     } catch {
       const sc = document.createElement("script");
-      sc.textContent = bridge_default;
+      sc.textContent = bridge;
       (document.head || document.documentElement).appendChild(sc);
       sc.remove();
     }
@@ -2521,7 +2600,8 @@
   (() => {
     if (window.__pnpContent) return;
     window.__pnpContent = true;
-    const GAME_RE = /^\/(?:([a-z]{2})(?:-[a-z]{2,4})?\/)?(poe2|poe1)\//;
+    const MOBA = /(^|\.)mobalytics\.gg$/.test(location.hostname);
+    const GAME_RE = MOBA ? /^\/(?:([a-z]{2})(?:-[a-z]{2,4})?\/)?(poe-2)\// : /^\/(?:([a-z]{2})(?:-[a-z]{2,4})?\/)?(poe2|poe1)\//;
     const T = {
       ru: {
         title: "Цена билда",
@@ -2569,6 +2649,7 @@
         thin: "Лотов с такими модами всего один-два, цена ненадёжная.",
         guest: "Вход на сайте трейда не найден: трейд пропускает только короткие запросы (база и до пяти модов), оценка грубее. Сам сайт трейда тоже показывает поиск только после входа. Войди на pathofexile2.com в этом браузере и нажми «Пересчитать».",
         total_hint: "Сумма по всем найденным предметам, включая второй набор оружия.",
+        others: "другие пресеты",
         noPrice: "Цены нет",
         collapse: "Свернуть",
         sockets: "руны и ядра"
@@ -2619,6 +2700,7 @@
         thin: "Only one or two listings match, the price is shaky.",
         guest: "No trade site login found: trade only accepts short queries (base plus up to five mods), so estimates are rougher. The trade site itself also shows searches only after login. Log in to pathofexile2.com in this browser and hit Recalculate.",
         total_hint: "Sum of every item found, including the second weapon set.",
+        others: "other presets",
         noPrice: "No price",
         collapse: "Collapse",
         sockets: "runes and cores"
@@ -2629,6 +2711,8 @@
     let game = null;
     let uiLang = "en";
     const items = /* @__PURE__ */ new Map();
+    let focus = null;
+    let focusSig = "";
     let ctx = null;
     let href = location.href;
     let status = { queued: 0, paused: false };
@@ -2657,6 +2741,7 @@
         setTimeout(() => {
           if (!chrome.runtime?.id) return;
           connect();
+          focusSig = "";
           for (const it of items.values()) if (!it.result || ["queued", "pending"].includes(it.result.status)) {
             it.sent = false;
           }
@@ -2696,6 +2781,7 @@
           it.sent = false;
           it.result = null;
         }
+        focusSig = "";
         flush();
         scheduleRender();
       }
@@ -2703,8 +2789,13 @@
     function flush() {
       if (!port || !settings || !game) return;
       if (!settings.enabled) return;
+      if (focus) {
+        const sig = [...focus].sort().join("|");
+        if (sig !== focusSig && post({ type: "focus", uids: [...focus] })) focusSig = sig;
+      }
       for (const [uid, it] of items) {
         if (it.sent) continue;
+        if (focus && !focus.has(uid) && settings.bgPresets === false) continue;
         if (post({ type: "price", game, uid, item: it.raw, ctx: { ...ctx || {}, uiLang } })) it.sent = true;
       }
     }
@@ -2720,6 +2811,8 @@
       game = d.game;
       if (d.ctx) ctx = d.ctx;
       for (const { uid, item } of d.items) if (!items.has(uid)) items.set(uid, { raw: item, result: null, sent: false });
+      for (const { uid, item } of d.bg || []) if (!items.has(uid)) items.set(uid, { raw: item, result: null, sent: false, bg: true });
+      if (Array.isArray(d.focus)) focus = new Set(d.focus);
       uiLang = detectUiLang();
       flush();
       scheduleRender();
@@ -2729,6 +2822,8 @@
       items.clear();
       ctx = null;
       waitInfo = null;
+      focus = null;
+      focusSig = "";
       document.querySelectorAll(".pnp-badge").forEach((b) => b.remove());
       hideTip();
     }
@@ -2763,10 +2858,25 @@
       const isGemRow = it && Number(it.raw.frameType) === 4;
       let host2;
       let inline = false;
-      if (isGemRow) {
+      let place = "";
+      if (isGemRow && MOBA) {
+        const row = img.closest("[data-socket-gem-slug]");
+        if (row && row.children.length > 1) {
+          host2 = row;
+          inline = true;
+          place = "pnp-inline pnp-end";
+        } else {
+          host2 = img.parentElement?.parentElement || img.parentElement;
+          place = "pnp-side";
+        }
+      } else if (isGemRow) {
         host2 = img.parentElement?.parentElement || img.parentElement;
         inline = true;
-      } else host2 = img.parentElement;
+        place = "pnp-inline";
+      } else {
+        host2 = img.parentElement;
+        if (MOBA) place = "pnp-top";
+      }
       if (!host2) return null;
       let b = null;
       for (const c of host2.children) if (c.classList?.contains("pnp-badge")) {
@@ -2775,7 +2885,8 @@
       }
       if (!b) {
         b = document.createElement("span");
-        b.className = "pnp-badge" + (inline ? " pnp-inline" : "");
+        b.className = "pnp-badge" + (place ? ` ${place}` : "");
+        b.dataset.place = place;
         if (!inline && getComputedStyle(host2).position === "static") host2.style.position = "relative";
         b.addEventListener("click", (ev) => {
           const r = items.get(b.dataset.uid)?.result;
@@ -2822,7 +2933,7 @@
       if (it?.raw && Number(it.raw.frameType) === 4 && (!r || r.status !== "done")) hidden = true;
       b.style.display = hidden ? "none" : "";
       if (b.textContent !== text) b.textContent = text;
-      const full = "pnp-badge" + (b.classList.contains("pnp-inline") ? " pnp-inline " : " ") + cls + (r?.link ? " pnp-link" : "");
+      const full = "pnp-badge " + (b.dataset.place ? `${b.dataset.place} ` : "") + cls + (r?.link ? " pnp-link" : "");
       if (b.className !== full) b.className = full;
     }
     function scheduleRender() {
@@ -2941,8 +3052,17 @@
       let err = null;
       let sockets = 0;
       let guest = false;
-      for (const it of items.values()) {
+      let other = 0;
+      let otherDone = 0;
+      for (const [uid, it] of items) {
         const r = it.result;
+        if (focus && !focus.has(uid)) {
+          if (it.sent && r?.status !== "skip") {
+            other++;
+            if (r && ["done", "none", "error"].includes(r.status)) otherDone++;
+          }
+          continue;
+        }
         if (!r || r.status === "skip") continue;
         count++;
         if (r.rates) rates = r.rates;
@@ -2973,6 +3093,7 @@
         const left = waitInfo ? Math.ceil((waitInfo.until - Date.now()) / 1e3) : 0;
         if (left > 1) st += ` · ${t("wait")} ${left}s`;
       }
+      if (other) st += ` · ${t("others")}: ${otherDone}/${other}`;
       const ps = panel.querySelector(".pnp-p-status");
       ps.textContent = st;
       const reason = status.haltReason || err;
@@ -2999,7 +3120,7 @@
       const prev = settings;
       settings = { ...settings || {}, ...changes.settings.newValue || {} };
       uiLang = detectUiLang();
-      const keys = ["minRollPct", "status", "leagueMode", "leagueManual", "maxSteps", "refineUniques", "priceFlasks", "priceGems", "tradeLang", "enabled", "showAugments"];
+      const keys = ["minRollPct", "status", "leagueMode", "leagueManual", "maxSteps", "refineUniques", "priceFlasks", "priceGems", "tradeLang", "enabled", "showAugments", "bgPresets"];
       if (prev && keys.some((k) => prev[k] !== settings[k])) {
         for (const it of items.values()) {
           it.sent = false;

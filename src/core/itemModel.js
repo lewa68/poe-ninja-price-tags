@@ -62,6 +62,14 @@ function parseProps(d, P) {
 const ARMOUR_LOCAL_RE = /^#%? (increased |to )?(maximum )?(armour|evasion|energy shield|ward|runic ward)/i;
 const WEAPON_LOCAL_RE = /^(adds # to # (physical|fire|cold|lightning|chaos) damage$|#% increased physical damage$|#% increased attack speed|#% to critical hit chance$|# to accuracy rating)/i;
 
+export const slugOf = (name) => String(name || '').toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const slugMaps = new WeakMap();
+function typeBySlug(types, slug) {
+  let m = slugMaps.get(types);
+  if (!m) { m = new Map(); for (const t of types) m.set(slugOf(t), t); slugMaps.set(types, m); }
+  return m.get(slug) || null;
+}
+
 export function parseItem(d, game, tables) {
   const { dataIndex, enIndex, categories } = tables;
   const P = game.prop;
@@ -76,7 +84,11 @@ export function parseItem(d, game, tables) {
   else if (rarity === 'gem') kind = 'gem';
   else if (inv === 'Flask') kind = 'flask';
   else if (inv === 'PassiveJewels' || /jewel|самоцвет/i.test(props.classText || '')) { kind = 'jewel'; category = 'jewel'; }
-  else if (game.slotCategory[inv]) {
+  else if (d.pnpCategory) {
+    // источник сам знает категорию трейда (Mobalytics берёт её из своего запроса)
+    category = d.pnpCategory; kind = category.split('.')[0];
+    if (kind === 'flask') category = null;
+  } else if (game.slotCategory[inv]) {
     category = game.slotCategory[inv];
     kind = category.split('.')[0];
   } else {
@@ -90,7 +102,9 @@ export function parseItem(d, game, tables) {
   if (kind !== 'weapon' && kind !== 'armour' && kind !== 'accessory' && kind !== 'jewel' && kind !== 'flask' && kind !== 'currency' && kind !== 'gem') kind = 'other';
 
   const martial = kind === 'weapon' && !!props.aps && (props.dps || 0) > 0;
-  const preferLocal = kind === 'armour' || martial;
+  // У предмета без свойств (урон, защита) их роль играют сами локальные моды: в фильтры идут они.
+  const noProps = !!d.pnpNoProps;
+  const preferLocal = kind === 'armour' || martial || (noProps && kind === 'weapon');
 
   const mods = [];
   if (kind !== 'currency' && kind !== 'gem') {
@@ -101,7 +115,7 @@ export function parseItem(d, game, tables) {
         const mod = { text, source, ids: m ? m.ids : [], values: m ? m.values : [], value: m ? scalarValue(m.values) : null, negated: !!m?.negated };
         mod.enText = m ? (enIndex.textOf(m.ids[0]) || text) : text;
         const en = mod.enText.replace(/\s*\(Local\)\s*$/i, '');
-        if (source !== 'implicit') {
+        if (source !== 'implicit' && !noProps) {
           if (kind === 'armour' && ARMOUR_LOCAL_RE.test(en) && !/global/i.test(en)) mod.inProps = true;
           if (martial && WEAPON_LOCAL_RE.test(en)) mod.inProps = true;
         }
@@ -110,15 +124,30 @@ export function parseItem(d, game, tables) {
     }
   }
 
+  // Готовые статы трейда с нижней границей вместо текста модов (самоцветы Mobalytics).
+  if (kind !== 'currency' && kind !== 'gem') {
+    for (const st of d.pnpStats || []) {
+      const en = enIndex.textOf(st.id) || dataIndex.textOf(st.id);
+      if (!en) continue;
+      const v = st.min ?? st.max ?? null;
+      const text = v === null ? en : en.replace(/#/g, String(v));
+      mods.push({ text, source: st.id.split('.')[0], ids: [st.id], values: v === null ? [] : [v], value: v, negated: st.min === undefined && st.max !== undefined, enText: en, fixed: true });
+    }
+  }
+
+  // Источник знает базу только как slug ("time-lost-diamond"): ищем её среди баз трейда.
+  let baseType = d.baseType || d.typeLine || '';
+  if (!baseType && d.pnpSlug && tables.types) baseType = typeBySlug(tables.types, d.pnpSlug) || '';
+
   const augments = (d.socketedItems || [])
     .filter((s) => rarityOf(s) === 'currency')
     .map((s) => ({ name: s.typeLine || s.baseType, icon: s.icon }));
 
   return {
-    uid: d.id, name: d.name || '', typeLine: d.typeLine || '', baseType: d.baseType || d.typeLine || '',
+    uid: d.id, name: d.name || '', typeLine: d.typeLine || baseType, baseType,
     rarity, inventoryId: inv, ilvl: d.ilvl || 0, corrupted: !!d.corrupted, icon: d.icon,
     kind, category, props, mods, martial, augments,
-    support: !!d.support, lineage: /LineageSupports|Lineage|Родов/i.test(d.properties?.[0]?.name || '') && !!d.support,
+    support: !!d.support, lineage: (!!d.pnpLineage || /LineageSupports|Lineage|Родов/i.test(d.properties?.[0]?.name || '')) && !!d.support,
     tagsText,
   };
 }

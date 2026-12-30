@@ -9,9 +9,14 @@
   pointer-events: auto; cursor: default; user-select: none;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
 }
+/* Mobalytics: внизу ячейки стоят кнопка трейда и номер приоритета, поэтому ценник живёт наверху */
+.pnp-badge.pnp-top { top: 2px; bottom: auto; max-width: none; padding: 0 4px; font-size: 10px; line-height: 1.4; }
+/* Mobalytics: у строки камня с названием ценник уходит в конец строки (pnp-end), у свёрнутого столбика значков встаёт справа от значка */
+.pnp-badge.pnp-side { left: calc(100% + 6px); top: 50%; bottom: auto; max-width: none; transform: translateY(-50%); padding: 0 4px; font-size: 10px; line-height: 1.4; }
 .pnp-badge.pnp-link { cursor: pointer; }
 .pnp-badge.pnp-link:hover { border-color: rgba(255, 255, 255, 0.5); }
 .pnp-badge.pnp-inline { position: static; transform: none; margin-left: 8px; flex: 0 0 auto; display: inline-block; }
+.pnp-badge.pnp-inline.pnp-end { margin-left: auto; max-width: none; padding: 0 4px; font-size: 10px; line-height: 1.4; }
 .pnp-badge.pnp-s-wait { color: #7d8794; font-weight: 500; }
 .pnp-badge.pnp-s-work { color: #8ab4f8; }
 .pnp-badge.pnp-s-none { color: #7d8794; }

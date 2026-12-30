@@ -1,6 +1,7 @@
 // Цены из экономики poe.ninja: валюта, руны, ядра, родовые камни, уники.
 
 const TTL_MS = 60 * 60 * 1000;
+const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9а-яё]+/g, '');
 
 export class Economy {
   constructor(game, env) { this.game = game; this.env = env; this.mem = new Map(); }
@@ -49,7 +50,7 @@ export class Economy {
     if (this.mem.has(key)) return this.mem.get(key);
     const p = (async () => {
       const n = this.game.ninja;
-      const byName = new Map(); const rates = new Map(); let primary = 'divine'; let core = null;
+      const byName = new Map(); const byNorm = new Map(); const rates = new Map(); let primary = 'divine'; let core = null;
       const types = [...n.exchangeTypes];
       const worker = async () => {
         for (;;) {
@@ -60,7 +61,9 @@ export class Economy {
             const names = new Map((j.items || []).map((i) => [i.id, i]));
             for (const l of j.lines || []) {
               const it = names.get(l.id); if (!it) continue;
-              byName.set(String(it.name).toLowerCase(), { value: l.primaryValue, type, id: l.id, name: it.name, detailsId: it.detailsId });
+              const rec = { value: l.primaryValue, type, id: l.id, name: it.name, detailsId: it.detailsId };
+              byName.set(String(it.name).toLowerCase(), rec);
+              byNorm.set(normName(it.name), rec);
               if (type === n.currencyType) rates.set(l.id, l.primaryValue);
             }
             if (type === n.currencyType && j.core) { core = j.core; primary = j.core.primary || primary; }
@@ -72,7 +75,9 @@ export class Economy {
       // курсы из core: сколько единиц валюты за одну основную
       const coreRates = {};
       for (const [id, r] of Object.entries(core?.rates || {})) { if (r > 0) { coreRates[id] = r; if (!rates.has(id)) rates.set(id, 1 / r); } }
-      return { byName, rates, primary, coreRates };
+      // find: точное название, а если его нет (источник знает только slug) — без пробелов и знаков
+      const find = (name) => byName.get(String(name).toLowerCase()) || byNorm.get(normName(name)) || null;
+      return { byName, find, rates, primary, coreRates };
     })();
     this.mem.set(key, p);
     p.catch(() => this.mem.delete(key));

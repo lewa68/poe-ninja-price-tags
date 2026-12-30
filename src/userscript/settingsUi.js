@@ -5,7 +5,7 @@ import { DEFAULTS, loadSettings, saveSettings } from '../core/settings.js';
 import { S, lang } from '../ui/strings.js';
 import { chrome } from './platform.js';
 
-const FIELDS = ['enabled', 'uiLang', 'tradeLang', 'displayCurrency', 'showPanel', 'minRollPct', 'status', 'maxSteps', 'refineUniques', 'priceFlasks', 'priceGems', 'showAugments', 'leagueMode', 'leagueManual', 'limitUsage', 'useSession', 'cacheHours'];
+const FIELDS = ['enabled', 'uiLang', 'tradeLang', 'displayCurrency', 'showPanel', 'bgPresets', 'minRollPct', 'status', 'maxSteps', 'refineUniques', 'priceFlasks', 'priceGems', 'showAugments', 'leagueMode', 'leagueManual', 'limitUsage', 'useSession', 'cacheHours'];
 const EXTRA = {
   ru: { close: 'Закрыть', lead: 'Ценники на предметах в билдах poe.ninja. Скрипт обновляется сам через менеджер скриптов.', ver: 'версия', enabled: 'Скрипт включён' },
   en: { close: 'Close', lead: 'Price tags on items in poe.ninja builds. The script updates itself through the userscript manager.', ver: 'version', enabled: 'Script enabled' },

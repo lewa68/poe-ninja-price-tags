@@ -49,7 +49,10 @@ export function collectFilters(item, build, pct, hasStat) {
       if (h) { for (const part of [h[1], h[2]]) { if (part.toLowerCase() === 'chaos') chaos += m.value; else ele += m.value; } resTexts.push(m.text); continue; }
     }
     const weight = modWeight(en, build) * (m.source === 'implicit' ? 0.5 : 1);
-    out.push({ ids: m.ids, value: m.value, negated: m.negated, weight, text: m.text, source: m.source });
+    // Два мода с одним и тем же статом (префикс и крафт, например) трейд складывает: и мы ищем по сумме.
+    const twin = m.value !== null ? out.find((f) => f.source === m.source && f.value !== null && !f.fixed === !m.fixed && f.ids.join() === m.ids.join()) : null;
+    if (twin) { twin.value += m.value; twin.text += ` + ${m.text}`; twin.weight = Math.max(twin.weight, weight); continue; }
+    out.push({ ids: m.ids, value: m.value, negated: m.negated, weight, text: m.text, source: m.source, fixed: m.fixed });
   }
   if (ele > 0) {
     const id = 'pseudo.pseudo_total_elemental_resistance';
@@ -66,13 +69,14 @@ export function collectFilters(item, build, pct, hasStat) {
 function statGroups(required, optional, optionalMin, pct) {
   const groups = [];
   const and = { type: 'and', filters: [] };
+  const pctOf = (f) => (f.fixed ? 100 : pct); // у готового стата значение уже нижняя граница
   for (const f of required) {
-    if (f.ids.length === 1) and.filters.push(statFilter(f.ids[0], f.value, pct, f.negated));
-    else groups.push({ type: 'count', value: { min: 1 }, filters: f.ids.map((id) => statFilter(id, f.value, pct, f.negated)) });
+    if (f.ids.length === 1) and.filters.push(statFilter(f.ids[0], f.value, pctOf(f), f.negated));
+    else groups.push({ type: 'count', value: { min: 1 }, filters: f.ids.map((id) => statFilter(id, f.value, pctOf(f), f.negated)) });
   }
   groups.unshift(and);
   if (optional.length && optionalMin > 0) {
-    groups.push({ type: 'count', value: { min: optionalMin }, filters: optional.map((f) => statFilter(f.ids[0], f.value, pct, f.negated)) });
+    groups.push({ type: 'count', value: { min: optionalMin }, filters: optional.map((f) => statFilter(f.ids[0], f.value, pctOf(f), f.negated)) });
   }
   return groups;
 }
@@ -82,9 +86,11 @@ function baseQuery(item, settings, pct, opts = {}) {
   const filters = {};
   if (item.rarity === 'unique') {
     if (item.name) q.name = item.name;
+    if (item.baseType) q.type = item.baseType;
+  } else if ((opts.byType || !item.category) && item.baseType) {
     q.type = item.baseType;
-  } else if (opts.byType || !item.category) {
-    q.type = item.baseType;
+    if (!opts.noRarity) filters.type_filters = { filters: { rarity: { option: 'nonunique' } } };
+  } else if (!item.category) {
     if (!opts.noRarity) filters.type_filters = { filters: { rarity: { option: 'nonunique' } } };
   } else {
     filters.type_filters = { filters: { category: { option: item.category }, ...(opts.noRarity ? {} : { rarity: { option: 'nonunique' } }) } };
@@ -237,7 +243,7 @@ export function planUnique(item, build, settings, hasStat, ninjaLine, tier = 'au
     else rolls = m.value !== null; // про уник ничего не известно: считаем, что числа роллятся
     if (!rolls) continue;
     const en = m.enText.replace(/\s*\(Local\)\s*$/i, '');
-    F.push({ ids: m.ids, value: t && !t.ranged ? null : m.value, negated: m.negated, weight: modWeight(en, build) + (t?.optional ? 3 : 0), text: m.text, source: m.source, optional: !!t?.optional });
+    F.push({ ids: m.ids, value: t && !t.ranged ? null : m.value, negated: m.negated, weight: modWeight(en, build) + (t?.optional ? 3 : 0), text: m.text, source: m.source, optional: !!t?.optional, fixed: m.fixed });
   }
   F.sort((a, b) => b.weight - a.weight);
   const budget = tier === 'guest' ? BUDGET.guest : authBudget;

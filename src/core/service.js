@@ -15,6 +15,7 @@ export class PriceService {
     this.engines = new Map();
     this.ports = new Set();
     this.tasks = new Map(); // key -> { key, priority, run, subs: Map(port -> Set(uid)), seq }
+    this.focus = new Map(); // port -> Set(uid): что сейчас на виду; остальное считается в фоне
     this.seq = 0; this.running = null; this.paused = false; this.haltedUntil = 0; this.haltReason = null;
   }
 
@@ -51,13 +52,24 @@ export class PriceService {
     for (const [port, uids] of task.subs) for (const uid of uids) this.send(port, { type: 'update', uid, result: { ...patch, uid } });
   }
 
+  // Очерёдность задачи: то, что не на виду (другие пресеты билда), идёт после всего видимого.
+  rank(t) {
+    for (const [port, uids] of t.subs) {
+      const f = this.focus.get(port);
+      if (!f) return t.priority;
+      for (const uid of uids) if (f.has(uid)) return t.priority;
+    }
+    return t.priority + 100;
+  }
+
   async pump() {
     if (this.running || this.paused) return;
     if (this.haltedUntil > this.env.now()) { setTimeout(() => this.pump(), Math.min(this.haltedUntil - this.env.now() + 50, 20000)); return; }
-    let next = null;
+    let next = null; let best = Infinity;
     for (const t of this.tasks.values()) {
       if (!t.subs.size) continue;
-      if (!next || t.priority < next.priority || (t.priority === next.priority && t.seq < next.seq)) next = t;
+      const pr = this.rank(t);
+      if (!next || pr < best || (pr === best && t.seq < next.seq)) { next = t; best = pr; }
     }
     if (!next) { for (const [k, t] of this.tasks) if (!t.subs.size) this.tasks.delete(k); this.broadcastStatus(); return; }
     this.tasks.delete(next.key);
@@ -116,7 +128,7 @@ export class PriceService {
   }
 
   dropPort(port) {
-    this.ports.delete(port);
+    this.ports.delete(port); this.focus.delete(port);
     for (const t of this.tasks.values()) t.subs.delete(port);
     if (this.running) this.running.subs.delete(port);
   }
@@ -138,6 +150,7 @@ export class PriceService {
       if (msg.type === 'price') this.handlePrice(port, msg);
       else if (msg.type === 'ping') this.send(port, { type: 'pong' });
       else if (msg.type === 'pause') { this.paused = !!msg.value; this.broadcastStatus(); if (!this.paused) this.pump(); }
+      else if (msg.type === 'focus') { if (Array.isArray(msg.uids)) this.focus.set(port, new Set(msg.uids)); else this.focus.delete(port); }
       else if (msg.type === 'forget') { for (const t of this.tasks.values()) t.subs.get(port)?.delete(msg.uid); }
       else if (msg.type === 'reset') {
         for (const t of this.tasks.values()) t.subs.delete(port);
