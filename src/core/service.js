@@ -151,6 +151,7 @@ export class PriceService {
       else if (msg.type === 'ping') this.send(port, { type: 'pong' });
       else if (msg.type === 'pause') { this.paused = !!msg.value; this.broadcastStatus(); if (!this.paused) this.pump(); }
       else if (msg.type === 'focus') { if (Array.isArray(msg.uids)) this.focus.set(port, new Set(msg.uids)); else this.focus.delete(port); }
+      else if (msg.type === 'userSearch') { try { this.engine(msg.game || 'poe2').trade.limiters.search.note(1); } catch { /* не страшно */ } }
       else if (msg.type === 'forget') { for (const t of this.tasks.values()) t.subs.get(port)?.delete(msg.uid); }
       else if (msg.type === 'reset') {
         for (const t of this.tasks.values()) t.subs.delete(port);

@@ -27,6 +27,7 @@ export class TradeApi {
       search: new RateLimiter(`${game.id}:search`, dl.search, env, usage),
       fetch: new RateLimiter(`${game.id}:fetch`, dl.fetch, env, usage),
     };
+    for (const l of Object.values(this.limiters)) l.reserve = 2;
   }
 
   headers(lang, json) {

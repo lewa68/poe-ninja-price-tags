@@ -145,14 +145,24 @@
         if (slot.kind === 'gear' && !anchor) anchor = img;
         if (!sent.has(uid)) { sent.add(uid); batch.push({ uid, item: await toRaw(slot, uid) }); }
       }
-      // остальные пресеты: выбранный целиком (вместе со вторым набором оружия) на виду, прочие в фоне
+      // остальные пресеты: выбранный целиком (вместе со вторым набором оружия) на виду, прочие в фоне.
+      // Какой пресет открыт, смотрим по вещам на экране: состояние страницы при переключении вкладок
+      // может отставать, а нарисованные ячейки не врут. Состояние решает только при равном счёте.
       try {
         const ds = anchor && docState(anchor);
-        const active = new Set(ds?.activeVariantIds || []);
+        const declared = new Set(ds?.activeVariantIds || []);
+        const visible = new Set(focus);
+        const per = [];
         for (const v of ds?.document?.data?.buildVariants?.values || []) {
-          const seen = new Map(); const on = active.has(v.id);
-          for (const slot of variantSlots(v)) {
-            const uid = uidFor(slot, seen);
+          const seen = new Map();
+          const slots = variantSlots(v).map((slot) => ({ slot, uid: uidFor(slot, seen) }));
+          const hit = slots.filter((x) => visible.has(x.uid)).length;
+          per.push({ v, slots, hit, score: hit + (declared.has(v.id) ? 0.5 : 0) });
+        }
+        const best = per.reduce((a, b) => (!a || b.score > a.score ? b : a), null);
+        for (const p of per) {
+          const on = best && best.hit > 0 ? p === best : declared.has(p.v.id);
+          for (const { slot, uid } of p.slots) {
             if (on) focus.add(uid);
             if (!sent.has(uid)) { sent.add(uid); (on ? batch : bg).push({ uid, item: await toRaw(slot, uid) }); }
           }

@@ -91,3 +91,19 @@ test('сервис: вещи выбранного пресета идут ран
   for (let i = 0; i < 50 && (svc.running || svc.tasks.size); i++) await new Promise((r) => setTimeout(r, 5));
   assert.deepEqual(order, ['a1', 'b1', 'b2', 'c1', 'a2']);
 });
+
+test('ограничитель: два запроса в окне остаются человеку, открытая ссылка отодвигает очередь', async () => {
+  const { RateLimiter } = await import('../src/core/limiter.js');
+  let now = 1_000_000;
+  const env = { now: () => now, sleep: async (ms) => { now += ms; }, storage: { get: async () => null, set: async () => {} } };
+  const lim = new RateLimiter('t', [[5, 10, 60]], env, () => 0.9);
+  lim.reserve = 2; lim.minGapMs = 0;
+  for (let i = 0; i < 3; i++) await lim.acquire();
+  assert.equal(now, 1_000_000); // три запроса из пяти уходят сразу
+  assert.ok(lim.waitMs(now) > 0); // четвёртый ждёт: два места держим под сайт трейда
+  now += 11_000;
+  assert.equal(lim.waitMs(now), 0);
+  lim.note(1); // человек открыл ссылку на трейд
+  await lim.acquire(); await lim.acquire();
+  assert.ok(lim.waitMs(now) > 0); // вместе с его запросом снова три: очередь ждёт
+});

@@ -1,5 +1,5 @@
 // Разбор предмета из JSON poe.ninja (формат как у API GGG) в удобную модель.
-import { stripMarkup, scalarValue } from './statMatcher.js';
+import { stripMarkup, scalarValue, normalizeLine } from './statMatcher.js';
 
 const MOD_SOURCES = [
   // поле, домены трейда по очереди, метка источника
@@ -60,7 +60,32 @@ function parseProps(d, P) {
 
 // Моды, эффект которых уже сидит в свойствах предмета (броня, урон оружия).
 const ARMOUR_LOCAL_RE = /^#%? (increased |to )?(maximum )?(armour|evasion|energy shield|ward|runic ward)/i;
-const WEAPON_LOCAL_RE = /^(adds # to # (physical|fire|cold|lightning|chaos) damage$|#% increased physical damage$|#% increased attack speed|#% to critical hit chance$|# to accuracy rating)/i;
+// что уже сидит в уроне в секунду: сам урон и скорость атаки (шанс крита и меткость туда не входят)
+const WEAPON_LOCAL_RE = /^(adds # to # (physical|fire|cold|lightning|chaos) damage$|#% increased physical damage$|#% increased attack speed)/i;
+// уровни умений не округляем вниз: +3 и +4 стоят совсем разных денег
+const EXACT_RE = /to level of /i;
+// Руна наследия (Aldur's Legacy превращает уник в руну и намертво вставляет её в вещь): отдельно такую
+// руну не купить, поэтому её мод ищем на самой вещи и держим в запросе до последнего.
+const LEGACY_NAME_RE = /^(legacy of |наследие )/i;
+const LEGACY_HINT_RE = /aldur.s legacy|наследие альдура/i;
+function legacyKeys(d) {
+  const keys = new Set();
+  for (const s of d.socketedItems || []) {
+    const name = stripMarkup(s.typeLine || s.baseType || s.name || '');
+    if (LEGACY_HINT_RE.test(name)) continue; // сама заготовка, в редкой вещи ей делать нечего
+    let hint = LEGACY_NAME_RE.test(name);
+    if (!hint) { try { hint = LEGACY_HINT_RE.test(JSON.stringify([s.properties, s.descrText, s.secDescrText, s.limit, s.requirements])); } catch { hint = false; } }
+    if (!hint) continue;
+    for (const raw of s.explicitMods || []) {
+      for (const part of stripMarkup(raw).split(/\n/)) {
+        // "Bows: 50% increased Attack Speed" -> сам мод без названия класса вещи
+        const line = part.replace(/^[^:\d+\-−–%]{2,40}:\s+/, '').trim();
+        if (line) keys.add(normalizeLine(line).key);
+      }
+    }
+  }
+  return keys;
+}
 
 export const slugOf = (name) => String(name || '').toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const slugMaps = new WeakMap();
@@ -119,8 +144,25 @@ export function parseItem(d, game, tables) {
           if (kind === 'armour' && ARMOUR_LOCAL_RE.test(en) && !/global/i.test(en)) mod.inProps = true;
           if (martial && WEAPON_LOCAL_RE.test(en)) mod.inProps = true;
         }
+        if (EXACT_RE.test(en) && mod.value !== null) mod.fixed = true;
         mods.push(mod);
       }
+    }
+  }
+
+  // Моды руны наследия: из общего списка модов рун берём только те, что даёт она.
+  const legacy = kind !== 'currency' && kind !== 'gem' ? legacyKeys(d) : new Set();
+  if (legacy.size) {
+    // общий список модов рун на вещи; если источник его не дал, берём строки самой руны
+    const lines = (d.runeMods && d.runeMods.length ? d.runeMods : []).flatMap((l) => stripMarkup(l).split(/\n/)).map((l) => l.trim()).filter(Boolean);
+    const seen = new Set();
+    for (const line of lines) {
+      const key = normalizeLine(line).key;
+      if (!legacy.has(key) || seen.has(key)) continue;
+      seen.add(key);
+      const m = dataIndex.match(line, ['rune'], preferLocal);
+      if (!m) continue;
+      mods.push({ text: line, source: 'rune', ids: m.ids, values: m.values, value: scalarValue(m.values), negated: !!m.negated, enText: enIndex.textOf(m.ids[0]) || line, must: true });
     }
   }
 

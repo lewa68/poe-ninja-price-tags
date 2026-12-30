@@ -167,7 +167,12 @@
       if (!inline && getComputedStyle(host).position === 'static') host.style.position = 'relative';
       b.addEventListener('click', (ev) => {
         const r = items.get(b.dataset.uid)?.result;
-        if (r?.link) { ev.preventDefault(); ev.stopPropagation(); window.open(r.link, '_blank', 'noopener'); }
+        if (r?.link) {
+          ev.preventDefault(); ev.stopPropagation();
+          // сайт трейда сейчас сам сделает поиск по этой ссылке: предупреждаем очередь, чтобы не съела его лимит
+          if (r.linkKind !== 'ninja') post({ type: 'userSearch', game });
+          window.open(r.link, '_blank', 'noopener');
+        }
       });
       b.addEventListener('mouseenter', () => showTip(b));
       b.addEventListener('mouseleave', hideTip);

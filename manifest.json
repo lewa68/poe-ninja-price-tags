@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "poe.ninja Price Tags",
   "short_name": "Ninja Prices",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Цены на предметы на страницах билдов poe.ninja и Mobalytics (PoE 2): трейд + экономика poe.ninja. Price tags for items on poe.ninja and Mobalytics build pages.",
   "minimum_chrome_version": "111",
   "icons": {

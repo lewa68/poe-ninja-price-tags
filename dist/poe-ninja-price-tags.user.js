@@ -2,7 +2,7 @@
 // @name         poe.ninja Price Tags
 // @name:ru      poe.ninja Price Tags: цены на предметы в билдах poe.ninja и Mobalytics
 // @namespace    https://github.com/lewa68/poe-ninja-price-tags
-// @version      0.4.0
+// @version      0.4.1
 // @description  Price tags on items in poe.ninja and Mobalytics builds (PoE 2): trade listings plus the poe.ninja economy.
 // @description:ru Ценники на предметах в билдах poe.ninja и Mobalytics (PoE 2): лоты трейда и экономика poe.ninja.
 // @author       lewa68
@@ -157,7 +157,7 @@
         return page;
       },
       sendMessage: async (msg) => messageHandler(msg),
-      getManifest: () => ({ name: "poe.ninja Price Tags", version: true ? "0.4.0" : "0.0.0" })
+      getManifest: () => ({ name: "poe.ninja Price Tags", version: true ? "0.4.1" : "0.0.0" })
     },
     storage: {
       sync: {
@@ -305,7 +305,7 @@
 `;
 
   // raw:/home/user/workspace/poe-ninja-prices/src/content/bridge-mobalytics.js
-  var bridge_mobalytics_default = "// Работает в контексте страницы mobalytics.gg. Достаёт предметы билда из данных, которые сайт уже держит\n// в памяти: видимые на странице и те, что лежат в остальных пресетах. Своих запросов не делает.\n(() => {\n  if (window.__pnpBridge) return;\n  window.__pnpBridge = true;\n  const SRC = 'pnp-bridge';\n  const PATH_RE = /^\\/(?:[a-z]{2}(?:-[a-z]{2,4})?\\/)?poe-2\\//;\n  const SEL = 'img[src*=\"/2DItems/\"]';\n\n  const fiberOf = (el) => { for (const k in el) if (k.startsWith('__reactFiber$')) return el[k]; return null; };\n  const isGear = (o) => !!o && typeof o === 'object' && typeof o.itemClassSlug === 'string' && typeof o.iconURL === 'string';\n  const isJewel = (o) => !!o && typeof o === 'object' && typeof o.jewelSlug === 'string' && typeof o.iconURL === 'string';\n  // CDN подставляет перед путём /cdn-cgi/image/<параметры>/, сравниваем без этой приставки\n  const iconPath = (u) => new URL(u, location.href).pathname.replace(/^\\/cdn-cgi\\/image\\/[^/]+/, '');\n  const sameIcon = (a, b) => { try { return iconPath(a) === iconPath(b); } catch { return a === b; } };\n\n  // Что нарисовано этой картинкой: вещь из экипировки, самоцвет из дерева или родовой камень.\n  function find(img) {\n    let f = fiberOf(img); let depth = 0; let tip = null;\n    while (f && depth < 16) {\n      const p = f.memoizedProps;\n      if (p && typeof p === 'object') {\n        if (!tip && p.data && typeof p.data === 'object' && typeof p.data.title === 'string') tip = p.data;\n        if (isGear(p.item)) return sameIcon(p.item.iconURL, img.src) ? { kind: 'gear', item: p.item, runes: p.runes, tip } : null;\n        const j = isJewel(p.jewelsState) ? p.jewelsState : (isJewel(p.item) ? p.item : null);\n        if (j) return sameIcon(j.iconURL, img.src) ? { kind: 'jewel', item: j, tip } : null;\n      }\n      f = f.return; depth++;\n    }\n    if (tip && tip.type === 'supportSkillGems' && /\\/Lineage\\//.test(img.src)) return { kind: 'gem', item: { title: tip.title, iconURL: img.src }, tip };\n    return null;\n  }\n\n  // Хранилище документа: в нём все пресеты билда и отметка, какой выбран.\n  function docState(img) {\n    let f = fiberOf(img); let depth = 0;\n    while (f && depth < 120) {\n      const ds = f.memoizedProps?.documentState;\n      if (ds && typeof ds === 'object' && ds.document) return ds;\n      f = f.return; depth++;\n    }\n    return null;\n  }\n\n  function variantSlots(v) {\n    const out = [];\n    const push = (s) => { if (s && typeof s === 'object' && isGear(s.commonItem)) out.push({ kind: 'gear', item: s.commonItem, runes: s.runes }); };\n    for (const val of Object.values(v?.equipment || {})) {\n      if (!val || typeof val !== 'object' || Array.isArray(val)) continue;\n      if ('commonItem' in val) push(val);\n      else for (const sub of Object.values(val)) push(sub); // наборы оружия: set1, set2\n    }\n    for (const j of v?.passiveTree?.jewels || []) if (isJewel(j)) out.push({ kind: 'jewel', item: j });\n    return out;\n  }\n\n  function hash(str) {\n    let h1 = 0xdeadbeef, h2 = 0x41c6ce57;\n    for (let i = 0; i < str.length; i++) { const c = str.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); }\n    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);\n    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);\n    return (h2 >>> 0).toString(36) + (h1 >>> 0).toString(36);\n  }\n  const linesOf = (it) => (it.explicitDescriptions || []).map((d) => d && d.description).filter((x) => typeof x === 'string' && x.trim());\n  // Одинаковые вещи в разных пресетах получают один и тот же ключ: цена ищется один раз.\n  function keyOf(slot) {\n    const it = slot.item;\n    if (slot.kind === 'gem') return `mb${hash(`gem|${it.title}`)}`;\n    return `mb${hash(JSON.stringify([slot.kind, it.slug || it.jewelSlug, !!it.isUnique, linesOf(it), it.poe2TradeRequest?.url || '', (slot.runes || []).map((r) => r && r.slug)]))}`;\n  }\n\n  // Mobalytics сам строит ссылку на трейд: в ней лига, категория и статы с нижними границами.\n  const decoded = new Map();\n  async function decode(url) {\n    if (!url) return null;\n    if (decoded.has(url)) return decoded.get(url);\n    let res = null;\n    try {\n      const m = /\\/trade\\/search\\/[^/]+\\/([^/]+)\\/([^/?#]+)/.exec(url);\n      const bin = atob(m[2].replace(/-/g, '+').replace(/_/g, '/'));\n      const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));\n      const text = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();\n      res = { league: decodeURIComponent(m[1]), query: JSON.parse(text) };\n    } catch { /* ссылка другого вида: обойдёмся названием и модами */ }\n    decoded.set(url, res);\n    return res;\n  }\n\n  const SMALL = new Set(['of', 'the', 'to', 'and', 'in']);\n  const titleCase = (slug) => String(slug || '').split('-').filter(Boolean).map((w, i) => (i && SMALL.has(w) ? w : w[0].toUpperCase() + w.slice(1))).join(' ');\n  let league = null;\n\n  async function toRaw(slot, uid) {\n    const it = slot.item;\n    if (slot.kind === 'gem') return { id: uid, icon: it.iconURL, typeLine: it.title, baseType: it.title, frameType: 4, support: true, pnpLineage: true };\n    const dq = await decode(it.poe2TradeRequest?.url);\n    const q = dq?.query || {};\n    if (dq?.league) league = dq.league;\n    const unique = !!it.isUnique;\n    const jewel = slot.kind === 'jewel';\n    const lines = linesOf(it);\n    const stats = [];\n    for (const g of q.stats || []) if (!g.type || g.type === 'and') for (const f of g.filters || []) if (f && f.id && !f.disabled) stats.push({ id: f.id, min: f.value?.min, max: f.value?.max });\n    const title = slot.tip?.title || '';\n    let name = ''; let base = '';\n    if (unique) { name = it.name || q.name || title; base = slot.tip?.poe2BaseName || q.type || ''; }\n    else base = it.name || q.type || (jewel ? title : '');\n    return {\n      id: uid, icon: it.iconURL, name, typeLine: base, baseType: base, frameType: unique ? 3 : 2,\n      explicitMods: lines,\n      // точных значений нет (самоцветы, вещи без описания): берём статы из запроса Mobalytics\n      pnpStats: !unique && !lines.length ? stats : [],\n      pnpCategory: q.filters?.type_filters?.filters?.category?.option || null,\n      pnpSlug: unique ? null : (it.jewelSlug || it.slug || null),\n      pnpNoProps: true,\n      inventoryId: jewel ? 'PassiveJewels' : (/flask$/.test(it.itemClassSlug || '') ? 'Flask' : ''),\n      corrupted: (it.modifiers || []).includes('Corrupted'),\n      socketedItems: (slot.runes || []).filter((r) => r && r.slug).map((r) => ({ typeLine: titleCase(r.slug), frameType: 5 })),\n    };\n  }\n\n  window.__pnpBridgeApi = { toRaw, variantSlots, keyOf }; // для проверок из консоли и тестов\n\n  const sent = new Set(); let lastPage = ''; let lastSig = ''; let busy = false; let again = false; let timer = null;\n\n  async function scan() {\n    timer = null;\n    if (busy) { again = true; return; }\n    busy = true;\n    try {\n      if (!PATH_RE.test(location.pathname)) return;\n      const page = location.origin + location.pathname; // выбранный пресет живёт в параметрах адреса, страница та же\n      if (page !== lastPage) { lastPage = page; sent.clear(); lastSig = ''; }\n      const batch = []; const bg = []; const focus = new Set(); const counts = new Map(); let anchor = null;\n      const uidFor = (slot, seen) => { const k = keyOf(slot); const n = seen.get(k) || 0; seen.set(k, n + 1); return `${k}#${n}`; };\n      for (const img of document.querySelectorAll(SEL)) {\n        let slot = null;\n        try { slot = find(img); } catch { /* другая версия сайта — пропустим */ }\n        const w = slot ? img.getBoundingClientRect().width : 0;\n        // мелкие значки в списке приоритетов повторяют экипировку: ценник там только мешает\n        if (!slot || !w || (w < 30 && slot.kind !== 'gem')) { if (img.dataset.pnpUid) delete img.dataset.pnpUid; continue; }\n        const uid = uidFor(slot, counts);\n        if (img.dataset.pnpUid !== uid) img.dataset.pnpUid = uid;\n        focus.add(uid);\n        if (slot.kind === 'gear' && !anchor) anchor = img;\n        if (!sent.has(uid)) { sent.add(uid); batch.push({ uid, item: await toRaw(slot, uid) }); }\n      }\n      // остальные пресеты: выбранный целиком (вместе со вторым набором оружия) на виду, прочие в фоне\n      try {\n        const ds = anchor && docState(anchor);\n        const active = new Set(ds?.activeVariantIds || []);\n        for (const v of ds?.document?.data?.buildVariants?.values || []) {\n          const seen = new Map(); const on = active.has(v.id);\n          for (const slot of variantSlots(v)) {\n            const uid = uidFor(slot, seen);\n            if (on) focus.add(uid);\n            if (!sent.has(uid)) { sent.add(uid); (on ? batch : bg).push({ uid, item: await toRaw(slot, uid) }); }\n          }\n        }\n      } catch { /* без остальных пресетов тоже работаем */ }\n      const sig = [...focus].sort().join('|');\n      if (batch.length || bg.length || sig !== lastSig) {\n        lastSig = sig;\n        window.postMessage({ source: SRC, type: 'items', game: 'poe2', href: page, items: batch, bg, focus: [...focus], ctx: { league: league || '' } }, location.origin);\n      }\n    } finally {\n      busy = false;\n      if (again) { again = false; schedule(); }\n    }\n  }\n\n  const schedule = () => { if (!timer) timer = setTimeout(scan, 400); };\n  new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });\n  window.addEventListener('message', (e) => {\n    if (e.source !== window || !e.data || e.data.source !== 'pnp-content') return;\n    if (e.data.type === 'rescan') { sent.clear(); lastSig = ''; schedule(); }\n  });\n  setInterval(schedule, 2000); // переключение пресета иногда меняет только данные, без новых узлов\n  schedule();\n})();\n";
+  var bridge_mobalytics_default = "// Работает в контексте страницы mobalytics.gg. Достаёт предметы билда из данных, которые сайт уже держит\n// в памяти: видимые на странице и те, что лежат в остальных пресетах. Своих запросов не делает.\n(() => {\n  if (window.__pnpBridge) return;\n  window.__pnpBridge = true;\n  const SRC = 'pnp-bridge';\n  const PATH_RE = /^\\/(?:[a-z]{2}(?:-[a-z]{2,4})?\\/)?poe-2\\//;\n  const SEL = 'img[src*=\"/2DItems/\"]';\n\n  const fiberOf = (el) => { for (const k in el) if (k.startsWith('__reactFiber$')) return el[k]; return null; };\n  const isGear = (o) => !!o && typeof o === 'object' && typeof o.itemClassSlug === 'string' && typeof o.iconURL === 'string';\n  const isJewel = (o) => !!o && typeof o === 'object' && typeof o.jewelSlug === 'string' && typeof o.iconURL === 'string';\n  // CDN подставляет перед путём /cdn-cgi/image/<параметры>/, сравниваем без этой приставки\n  const iconPath = (u) => new URL(u, location.href).pathname.replace(/^\\/cdn-cgi\\/image\\/[^/]+/, '');\n  const sameIcon = (a, b) => { try { return iconPath(a) === iconPath(b); } catch { return a === b; } };\n\n  // Что нарисовано этой картинкой: вещь из экипировки, самоцвет из дерева или родовой камень.\n  function find(img) {\n    let f = fiberOf(img); let depth = 0; let tip = null;\n    while (f && depth < 16) {\n      const p = f.memoizedProps;\n      if (p && typeof p === 'object') {\n        if (!tip && p.data && typeof p.data === 'object' && typeof p.data.title === 'string') tip = p.data;\n        if (isGear(p.item)) return sameIcon(p.item.iconURL, img.src) ? { kind: 'gear', item: p.item, runes: p.runes, tip } : null;\n        const j = isJewel(p.jewelsState) ? p.jewelsState : (isJewel(p.item) ? p.item : null);\n        if (j) return sameIcon(j.iconURL, img.src) ? { kind: 'jewel', item: j, tip } : null;\n      }\n      f = f.return; depth++;\n    }\n    if (tip && tip.type === 'supportSkillGems' && /\\/Lineage\\//.test(img.src)) return { kind: 'gem', item: { title: tip.title, iconURL: img.src }, tip };\n    return null;\n  }\n\n  // Хранилище документа: в нём все пресеты билда и отметка, какой выбран.\n  function docState(img) {\n    let f = fiberOf(img); let depth = 0;\n    while (f && depth < 120) {\n      const ds = f.memoizedProps?.documentState;\n      if (ds && typeof ds === 'object' && ds.document) return ds;\n      f = f.return; depth++;\n    }\n    return null;\n  }\n\n  function variantSlots(v) {\n    const out = [];\n    const push = (s) => { if (s && typeof s === 'object' && isGear(s.commonItem)) out.push({ kind: 'gear', item: s.commonItem, runes: s.runes }); };\n    for (const val of Object.values(v?.equipment || {})) {\n      if (!val || typeof val !== 'object' || Array.isArray(val)) continue;\n      if ('commonItem' in val) push(val);\n      else for (const sub of Object.values(val)) push(sub); // наборы оружия: set1, set2\n    }\n    for (const j of v?.passiveTree?.jewels || []) if (isJewel(j)) out.push({ kind: 'jewel', item: j });\n    return out;\n  }\n\n  function hash(str) {\n    let h1 = 0xdeadbeef, h2 = 0x41c6ce57;\n    for (let i = 0; i < str.length; i++) { const c = str.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); }\n    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);\n    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);\n    return (h2 >>> 0).toString(36) + (h1 >>> 0).toString(36);\n  }\n  const linesOf = (it) => (it.explicitDescriptions || []).map((d) => d && d.description).filter((x) => typeof x === 'string' && x.trim());\n  // Одинаковые вещи в разных пресетах получают один и тот же ключ: цена ищется один раз.\n  function keyOf(slot) {\n    const it = slot.item;\n    if (slot.kind === 'gem') return `mb${hash(`gem|${it.title}`)}`;\n    return `mb${hash(JSON.stringify([slot.kind, it.slug || it.jewelSlug, !!it.isUnique, linesOf(it), it.poe2TradeRequest?.url || '', (slot.runes || []).map((r) => r && r.slug)]))}`;\n  }\n\n  // Mobalytics сам строит ссылку на трейд: в ней лига, категория и статы с нижними границами.\n  const decoded = new Map();\n  async function decode(url) {\n    if (!url) return null;\n    if (decoded.has(url)) return decoded.get(url);\n    let res = null;\n    try {\n      const m = /\\/trade\\/search\\/[^/]+\\/([^/]+)\\/([^/?#]+)/.exec(url);\n      const bin = atob(m[2].replace(/-/g, '+').replace(/_/g, '/'));\n      const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));\n      const text = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();\n      res = { league: decodeURIComponent(m[1]), query: JSON.parse(text) };\n    } catch { /* ссылка другого вида: обойдёмся названием и модами */ }\n    decoded.set(url, res);\n    return res;\n  }\n\n  const SMALL = new Set(['of', 'the', 'to', 'and', 'in']);\n  const titleCase = (slug) => String(slug || '').split('-').filter(Boolean).map((w, i) => (i && SMALL.has(w) ? w : w[0].toUpperCase() + w.slice(1))).join(' ');\n  let league = null;\n\n  async function toRaw(slot, uid) {\n    const it = slot.item;\n    if (slot.kind === 'gem') return { id: uid, icon: it.iconURL, typeLine: it.title, baseType: it.title, frameType: 4, support: true, pnpLineage: true };\n    const dq = await decode(it.poe2TradeRequest?.url);\n    const q = dq?.query || {};\n    if (dq?.league) league = dq.league;\n    const unique = !!it.isUnique;\n    const jewel = slot.kind === 'jewel';\n    const lines = linesOf(it);\n    const stats = [];\n    for (const g of q.stats || []) if (!g.type || g.type === 'and') for (const f of g.filters || []) if (f && f.id && !f.disabled) stats.push({ id: f.id, min: f.value?.min, max: f.value?.max });\n    const title = slot.tip?.title || '';\n    let name = ''; let base = '';\n    if (unique) { name = it.name || q.name || title; base = slot.tip?.poe2BaseName || q.type || ''; }\n    else base = it.name || q.type || (jewel ? title : '');\n    return {\n      id: uid, icon: it.iconURL, name, typeLine: base, baseType: base, frameType: unique ? 3 : 2,\n      explicitMods: lines,\n      // точных значений нет (самоцветы, вещи без описания): берём статы из запроса Mobalytics\n      pnpStats: !unique && !lines.length ? stats : [],\n      pnpCategory: q.filters?.type_filters?.filters?.category?.option || null,\n      pnpSlug: unique ? null : (it.jewelSlug || it.slug || null),\n      pnpNoProps: true,\n      inventoryId: jewel ? 'PassiveJewels' : (/flask$/.test(it.itemClassSlug || '') ? 'Flask' : ''),\n      corrupted: (it.modifiers || []).includes('Corrupted'),\n      socketedItems: (slot.runes || []).filter((r) => r && r.slug).map((r) => ({ typeLine: titleCase(r.slug), frameType: 5 })),\n    };\n  }\n\n  window.__pnpBridgeApi = { toRaw, variantSlots, keyOf }; // для проверок из консоли и тестов\n\n  const sent = new Set(); let lastPage = ''; let lastSig = ''; let busy = false; let again = false; let timer = null;\n\n  async function scan() {\n    timer = null;\n    if (busy) { again = true; return; }\n    busy = true;\n    try {\n      if (!PATH_RE.test(location.pathname)) return;\n      const page = location.origin + location.pathname; // выбранный пресет живёт в параметрах адреса, страница та же\n      if (page !== lastPage) { lastPage = page; sent.clear(); lastSig = ''; }\n      const batch = []; const bg = []; const focus = new Set(); const counts = new Map(); let anchor = null;\n      const uidFor = (slot, seen) => { const k = keyOf(slot); const n = seen.get(k) || 0; seen.set(k, n + 1); return `${k}#${n}`; };\n      for (const img of document.querySelectorAll(SEL)) {\n        let slot = null;\n        try { slot = find(img); } catch { /* другая версия сайта — пропустим */ }\n        const w = slot ? img.getBoundingClientRect().width : 0;\n        // мелкие значки в списке приоритетов повторяют экипировку: ценник там только мешает\n        if (!slot || !w || (w < 30 && slot.kind !== 'gem')) { if (img.dataset.pnpUid) delete img.dataset.pnpUid; continue; }\n        const uid = uidFor(slot, counts);\n        if (img.dataset.pnpUid !== uid) img.dataset.pnpUid = uid;\n        focus.add(uid);\n        if (slot.kind === 'gear' && !anchor) anchor = img;\n        if (!sent.has(uid)) { sent.add(uid); batch.push({ uid, item: await toRaw(slot, uid) }); }\n      }\n      // остальные пресеты: выбранный целиком (вместе со вторым набором оружия) на виду, прочие в фоне.\n      // Какой пресет открыт, смотрим по вещам на экране: состояние страницы при переключении вкладок\n      // может отставать, а нарисованные ячейки не врут. Состояние решает только при равном счёте.\n      try {\n        const ds = anchor && docState(anchor);\n        const declared = new Set(ds?.activeVariantIds || []);\n        const visible = new Set(focus);\n        const per = [];\n        for (const v of ds?.document?.data?.buildVariants?.values || []) {\n          const seen = new Map();\n          const slots = variantSlots(v).map((slot) => ({ slot, uid: uidFor(slot, seen) }));\n          const hit = slots.filter((x) => visible.has(x.uid)).length;\n          per.push({ v, slots, hit, score: hit + (declared.has(v.id) ? 0.5 : 0) });\n        }\n        const best = per.reduce((a, b) => (!a || b.score > a.score ? b : a), null);\n        for (const p of per) {\n          const on = best && best.hit > 0 ? p === best : declared.has(p.v.id);\n          for (const { slot, uid } of p.slots) {\n            if (on) focus.add(uid);\n            if (!sent.has(uid)) { sent.add(uid); (on ? batch : bg).push({ uid, item: await toRaw(slot, uid) }); }\n          }\n        }\n      } catch { /* без остальных пресетов тоже работаем */ }\n      const sig = [...focus].sort().join('|');\n      if (batch.length || bg.length || sig !== lastSig) {\n        lastSig = sig;\n        window.postMessage({ source: SRC, type: 'items', game: 'poe2', href: page, items: batch, bg, focus: [...focus], ctx: { league: league || '' } }, location.origin);\n      }\n    } finally {\n      busy = false;\n      if (again) { again = false; schedule(); }\n    }\n  }\n\n  const schedule = () => { if (!timer) timer = setTimeout(scan, 400); };\n  new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });\n  window.addEventListener('message', (e) => {\n    if (e.source !== window || !e.data || e.data.source !== 'pnp-content') return;\n    if (e.data.type === 'rescan') { sent.clear(); lastSig = ''; schedule(); }\n  });\n  setInterval(schedule, 2000); // переключение пресета иногда меняет только данные, без новых узлов\n  schedule();\n})();\n";
 
   // src/core/games.js
   var LANG_PREFIX = { en: "", ru: "/ru" };
@@ -656,6 +656,13 @@
         const r = tryKey(swapped, true);
         if (r) return r;
       }
+      const one = n.key.match(/^(.*\b)an? additional (\w+)(.*)$/);
+      if (one) {
+        for (const plural of [`${one[2]}s`, one[2]]) {
+          const cands = domains.map((d) => this.byDomain.get(d)?.get(`${one[1]}# additional ${plural}${one[3]}`)).find((c) => c && c.length);
+          if (cands) return { ids: cands.map((c) => c.id), values: [1], domain: cands[0].id.split(".")[0], key: `${one[1]}# additional ${plural}${one[3]}`, negated: false };
+        }
+      }
       return null;
     }
   };
@@ -670,6 +677,7 @@
     const t = value * pct / 100;
     const a = Math.abs(value);
     if (!Number.isInteger(value)) return Math.round(t * 10) / 10;
+    if (a <= 3) return value;
     if (a < 10) return Math.round(t);
     return value >= 0 ? Math.floor(t) : Math.ceil(t);
   }
@@ -690,6 +698,7 @@
       this.chain = Promise.resolve();
       this.loaded = false;
       this.onWait = null;
+      this.reserve = 0;
     }
     async load() {
       if (this.loaded) return;
@@ -715,7 +724,7 @@
       let wait = Math.max(0, this.blockedUntil - now);
       const usage = Math.min(1, Math.max(0.2, this.getUsage()));
       for (const [max, win] of this.rules) {
-        const allowed = Math.max(1, Math.floor(max * usage));
+        const allowed = Math.max(1, Math.min(Math.floor(max * usage), max - this.reserve));
         const inWin = this.hits.filter((t) => t > now - win * 1e3);
         if (inWin.length >= allowed) {
           const idx = inWin.length - allowed;
@@ -747,6 +756,14 @@
       this.chain = p.catch(() => {
       });
       return p;
+    }
+    // Запрос, который сделаем не мы: пользователь открыл поиск на сайте трейда. Считаем его своим заранее,
+    // чтобы очередь подвинулась и сайт не получил отказ по лимиту.
+    note(n = 1) {
+      const now = this.env.now();
+      for (let i = 0; i < n; i++) this.hits.push(now);
+      this.hits.sort((a, b) => a - b);
+      this.save();
     }
     // Заголовки ответа: актуальные правила и то, что сервер насчитал сам.
     update(headers, status) {
@@ -820,6 +837,7 @@
         search: new RateLimiter(`${game.id}:search`, dl.search, env, usage),
         fetch: new RateLimiter(`${game.id}:fetch`, dl.fetch, env, usage)
       };
+      for (const l of Object.values(this.limiters)) l.reserve = 2;
     }
     headers(lang2, json) {
       const h = { Accept: "application/json", "X-Requested-With": "XMLHttpRequest", "Accept-Language": this.game.trade.acceptLanguage[lang2] || this.game.trade.acceptLanguage.en };
@@ -1240,7 +1258,33 @@
     return out;
   }
   var ARMOUR_LOCAL_RE = /^#%? (increased |to )?(maximum )?(armour|evasion|energy shield|ward|runic ward)/i;
-  var WEAPON_LOCAL_RE = /^(adds # to # (physical|fire|cold|lightning|chaos) damage$|#% increased physical damage$|#% increased attack speed|#% to critical hit chance$|# to accuracy rating)/i;
+  var WEAPON_LOCAL_RE = /^(adds # to # (physical|fire|cold|lightning|chaos) damage$|#% increased physical damage$|#% increased attack speed)/i;
+  var EXACT_RE = /to level of /i;
+  var LEGACY_NAME_RE = /^(legacy of |наследие )/i;
+  var LEGACY_HINT_RE = /aldur.s legacy|наследие альдура/i;
+  function legacyKeys(d) {
+    const keys = /* @__PURE__ */ new Set();
+    for (const s of d.socketedItems || []) {
+      const name = stripMarkup(s.typeLine || s.baseType || s.name || "");
+      if (LEGACY_HINT_RE.test(name)) continue;
+      let hint = LEGACY_NAME_RE.test(name);
+      if (!hint) {
+        try {
+          hint = LEGACY_HINT_RE.test(JSON.stringify([s.properties, s.descrText, s.secDescrText, s.limit, s.requirements]));
+        } catch {
+          hint = false;
+        }
+      }
+      if (!hint) continue;
+      for (const raw of s.explicitMods || []) {
+        for (const part of stripMarkup(raw).split(/\n/)) {
+          const line = part.replace(/^[^:\d+\-−–%]{2,40}:\s+/, "").trim();
+          if (line) keys.add(normalizeLine(line).key);
+        }
+      }
+    }
+    return keys;
+  }
   var slugOf = (name) => String(name || "").toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   var slugMaps = /* @__PURE__ */ new WeakMap();
   function typeBySlug(types, slug) {
@@ -1310,8 +1354,22 @@
             if (kind === "armour" && ARMOUR_LOCAL_RE.test(en) && !/global/i.test(en)) mod.inProps = true;
             if (martial && WEAPON_LOCAL_RE.test(en)) mod.inProps = true;
           }
+          if (EXACT_RE.test(en) && mod.value !== null) mod.fixed = true;
           mods.push(mod);
         }
+      }
+    }
+    const legacy = kind !== "currency" && kind !== "gem" ? legacyKeys(d) : /* @__PURE__ */ new Set();
+    if (legacy.size) {
+      const lines = (d.runeMods && d.runeMods.length ? d.runeMods : []).flatMap((l) => stripMarkup(l).split(/\n/)).map((l) => l.trim()).filter(Boolean);
+      const seen = /* @__PURE__ */ new Set();
+      for (const line of lines) {
+        const key = normalizeLine(line).key;
+        if (!legacy.has(key) || seen.has(key)) continue;
+        seen.add(key);
+        const m = dataIndex.match(line, ["rune"], preferLocal);
+        if (!m) continue;
+        mods.push({ text: line, source: "rune", ids: m.ids, values: m.values, value: scalarValue(m.values), negated: !!m.negated, enText: enIndex.textOf(m.ids[0]) || line, must: true });
       }
     }
     if (kind !== "currency" && kind !== "gem") {
@@ -1449,6 +1507,8 @@
   var PROP_SLACK = 0.85;
   var MIN_WEIGHT = 1.5;
   var MAX_FILTERS = 9;
+  var MUST_WEIGHT = 100;
+  var CORE = 2;
   var BUDGET = { guest: 50, auth: 150 };
   function queryCost(q) {
     let c = 20;
@@ -1507,7 +1567,7 @@
           continue;
         }
       }
-      const weight = modWeight(en, build2) * (m.source === "implicit" ? 0.5 : 1);
+      const weight = m.must ? MUST_WEIGHT : modWeight(en, build2) * (m.source === "implicit" ? 0.5 : 1);
       const twin = m.value !== null ? out.find((f) => f.source === m.source && f.value !== null && !f.fixed === !m.fixed && f.ids.join() === m.ids.join()) : null;
       if (twin) {
         twin.value += m.value;
@@ -1515,7 +1575,7 @@
         twin.weight = Math.max(twin.weight, weight);
         continue;
       }
-      out.push({ ids: m.ids, value: m.value, negated: m.negated, weight, text: m.text, source: m.source, fixed: m.fixed });
+      out.push({ ids: m.ids, value: m.value, negated: m.negated, weight, text: m.text, source: m.source, fixed: m.fixed, must: !!m.must });
     }
     if (ele > 0) {
       const id = "pseudo.pseudo_total_elemental_resistance";
@@ -1556,21 +1616,6 @@
     } else {
       filters.type_filters = { filters: { category: { option: item.category }, ...opts.noRarity ? {} : { rarity: { option: "nonunique" } } } };
     }
-    if (item.rarity !== "unique" && !opts.noProps) {
-      const eq = {};
-      const k = pct / 100 * PROP_SLACK;
-      const p = item.props;
-      if (item.kind === "armour") {
-        const defs = [["ar", p.armour], ["ev", p.evasion], ["es", p.es]].filter((d) => d[1]).sort((a, b) => b[1] - a[1]);
-        for (const [id, v] of opts.mainProp ? defs.slice(0, 1) : defs) eq[id] = { min: Math.floor(v * k) };
-        if (p.block && !opts.mainProp) eq.block = { min: Math.floor(p.block * k) };
-      } else if (item.martial) {
-        if (p.dps) eq.dps = { min: Math.floor(p.dps * k) };
-        if (!opts.mainProp && p.pdps && p.pdps >= p.dps * 0.6) eq.pdps = { min: Math.floor(p.pdps * k) };
-      }
-      if (!opts.mainProp && p.spirit && item.kind === "weapon") eq.spirit = { min: Math.floor(p.spirit * k) };
-      if (Object.keys(eq).length) filters.equipment_filters = { filters: eq };
-    }
     if (Object.keys(filters).length) q.filters = filters;
     return q;
   }
@@ -1587,48 +1632,6 @@
     q.stats = statGroups(used, [], 0, pct);
     return used.length;
   }
-  function planGuestRare(item, F, settings, hasType) {
-    const pct = settings.minRollPct;
-    const n = F.length;
-    const budget = BUDGET.guest;
-    const onlyType = item.kind === "jewel" || item.kind === "flask" || item.kind === "other" || !item.category;
-    const hasProps = item.kind === "armour" || item.martial;
-    const steps = [];
-    const add = (opts, limit, meta = {}) => {
-      const q = baseQuery(item, settings, pct, { noRarity: true, mainProp: true, ...opts });
-      const used = limit > 0 ? fitStats(q, F, limit, pct, budget) : (q.stats = [{ type: "and", filters: [] }], 0);
-      if (limit > 0 && !used) return;
-      if (queryCost(q) > budget) return;
-      pushStep(steps, q, { used, total: n, ...meta });
-    };
-    const fitCount = (opts) => {
-      const q = baseQuery(item, settings, pct, { noRarity: true, mainProp: true, ...opts });
-      return fitStats(q, F, 9, pct, budget);
-    };
-    const typeOk = onlyType || !hasType || hasType(item.baseType);
-    const kT = typeOk ? fitCount({ byType: true }) : 0;
-    const kC = onlyType ? 0 : fitCount({ byType: false });
-    for (let k = kT; k >= 1 && k > kC && (onlyType || k >= kT - 1); k--) add({ byType: true }, k);
-    for (let k = kC; k >= 1; k--) add({ byType: false }, k);
-    if (item.kind === "armour" && !onlyType) for (let k = Math.min(3, n); k >= 2; k--) add({ byType: false, noProps: true }, k);
-    if (onlyType && n >= 3 && item.kind !== "flask") {
-      const top = F.filter((f) => f.ids.length === 1).slice(0, 3);
-      const q = baseQuery(item, settings, pct, { byType: true, noRarity: true, noProps: true });
-      const min = Math.max(1, Math.floor(top.length / 2));
-      q.stats = statGroups([], top, min, pct);
-      if (top.length >= 2 && queryCost(q) <= budget) pushStep(steps, q, { used: min, total: n, anyOf: true });
-    }
-    if (hasProps) {
-      const q = baseQuery(item, settings, pct, { byType: onlyType, noRarity: false, mainProp: true });
-      q.stats = [{ type: "and", filters: [] }];
-      if (queryCost(q) > budget) add({ byType: onlyType }, 0, { propsOnly: true });
-      else pushStep(steps, q, { used: 0, total: n, propsOnly: true });
-    } else if (!n || item.kind === "flask") {
-      add({ byType: onlyType || item.kind === "flask", noProps: true }, 0, { propsOnly: true });
-    }
-    const max = item.kind === "flask" ? Math.min(2, settings.maxSteps) : settings.maxSteps;
-    return { steps: trimSteps(steps, Math.max(1, max)), filters: F, tier: "guest" };
-  }
   function pushStep(steps, query, meta) {
     const key = JSON.stringify(query);
     if (steps.some((s) => s.key === key)) return;
@@ -1638,37 +1641,119 @@
     if (steps.length <= max) return steps;
     return [...steps.slice(0, max - 1), steps[steps.length - 1]];
   }
+  function propCandidate(item, pct, lean) {
+    const p = item.props || {};
+    const k = pct / 100 * PROP_SLACK;
+    const eq = {};
+    let weight = 0;
+    let text = "";
+    if (item.kind === "armour") {
+      const defs = [["ar", p.armour, "Armour"], ["ev", p.evasion, "Evasion"], ["es", p.es, "Energy Shield"]].filter((d) => d[1]).sort((a, b) => b[1] - a[1]);
+      for (const [id, v] of lean ? defs.slice(0, 1) : defs) eq[id] = { min: Math.floor(v * k) };
+      if (p.block && !lean) eq.block = { min: Math.floor(p.block * k) };
+      if (defs.length) {
+        weight = 6.5;
+        text = defs.map((d) => `${d[2]} ${Math.round(d[1])}`).join(", ");
+      }
+    } else if (item.martial) {
+      const phys = (p.pdps || 0) >= (p.edps || 0);
+      const v = phys ? p.pdps : p.edps;
+      if (v > 0) {
+        eq[phys ? "pdps" : "edps"] = { min: Math.floor(v * k) };
+        text = `${phys ? "Physical" : "Elemental"} DPS ${Math.round(v)}`;
+      } else if (p.dps) {
+        eq.dps = { min: Math.floor(p.dps * k) };
+        text = `DPS ${Math.round(p.dps)}`;
+      }
+      weight = 9.5;
+    }
+    if (p.spirit && item.kind === "weapon" && (!lean || !Object.keys(eq).length)) {
+      eq.spirit = { min: Math.floor(p.spirit * k) };
+      if (!weight) {
+        weight = 8;
+        text = `Spirit ${p.spirit}`;
+      }
+    }
+    return Object.keys(eq).length ? { prop: true, eq, weight, text, ids: [] } : null;
+  }
   function planRare(item, build2, settings, hasStat, tier = "auth", hasType = null, authBudget = BUDGET.auth) {
     const pct = settings.minRollPct;
+    const guest = tier === "guest";
+    const budget = guest ? BUDGET.guest : authBudget;
     const F = collectFilters(item, build2, pct, hasStat);
     const n = F.length;
-    if (tier === "guest") return planGuestRare(item, F, settings, hasType);
-    const byType = item.kind === "jewel" || item.kind === "flask" || item.kind === "other";
+    const prop = propCandidate(item, pct, guest);
+    const C = [...F, ...prop ? [prop] : []].sort((a, b) => b.weight - a.weight);
+    const must = F.filter((f) => f.must);
+    const onlyType = item.kind === "jewel" || item.kind === "flask" || item.kind === "other" || !item.category;
     const steps = [];
-    const mk = (required, optional, optMin) => {
-      const q = baseQuery(item, settings, pct, { byType });
-      q.stats = statGroups(required, optional, optMin, pct);
+    const make = (base, req, opt = [], optMin = 0) => {
+      const q = baseQuery(item, settings, pct, base);
+      const pr = req.find((c) => c.prop);
+      if (pr) q.filters = { ...q.filters || {}, equipment_filters: { filters: pr.eq } };
+      q.stats = statGroups(req.filter((c) => !c.prop), opt, optMin, pct);
       return q;
     };
-    if (n) {
-      const core = F.slice(0, Math.min(2, n));
-      const rest = F.slice(core.length);
+    const fits = (q) => queryCost(q) <= budget;
+    const pack = (base, k) => {
+      const req = [];
+      for (const c of C) {
+        if (req.length >= k) break;
+        if (fits(make(base, [...req, c]))) req.push(c);
+      }
+      return req;
+    };
+    const usedOf = (req, extra = 0) => req.filter((c) => !c.prop).length + extra;
+    const add = (q, meta) => {
+      if (fits(q)) pushStep(steps, q, { total: n, ...meta });
+    };
+    const wide = { byType: onlyType, noRarity: guest };
+    const kWide = pack(wide, MAX_FILTERS + 1).length;
+    const typeOk = !hasType || hasType(item.baseType);
+    if (guest && !onlyType && typeOk && item.baseType) {
+      const exact = { byType: true, noRarity: true };
+      const kExact = pack(exact, MAX_FILTERS + 1).length;
+      for (let k = kExact; k > kWide && k >= kExact - 1 && k >= 1; k--) {
+        const req = pack(exact, k);
+        add(make(exact, req), { used: usedOf(req) });
+      }
+    }
+    if (kWide) {
+      const all = pack(wide, kWide);
+      add(make(wide, all), { used: usedOf(all) });
+      const core = pack(wide, Math.min(kWide, must.length + CORE));
+      const rest = all.filter((c) => !core.includes(c) && !c.prop && c.ids.length === 1);
+      const keep = all.filter((c) => !rest.includes(c));
       const r = rest.length;
-      pushStep(steps, mk(F, [], 0), { used: n, total: n });
-      if (r >= 1) pushStep(steps, mk(core, rest, r - 1), { used: core.length + r - 1, total: n });
-      if (r >= 3) pushStep(steps, mk(core, rest, Math.ceil(r / 2)), { used: core.length + Math.ceil(r / 2), total: n });
-      pushStep(steps, mk(core, [], 0), { used: core.length, total: n });
-      pushStep(steps, mk(F.slice(0, 1), [], 0), { used: 1, total: n });
-      if (n >= 3) pushStep(steps, mk([], F, Math.max(1, Math.floor(n / 2))), { used: Math.max(1, Math.floor(n / 2)), total: n, anyOf: true });
+      const counted = r >= 2 && fits(make(wide, keep, rest, r - 1));
+      if (counted) {
+        add(make(wide, keep, rest, r - 1), { used: usedOf(keep, r - 1) });
+        if (r >= 4) add(make(wide, keep, rest, Math.ceil(r / 2)), { used: usedOf(keep, Math.ceil(r / 2)) });
+      } else {
+        for (let k = kWide - 1; k > core.length; k--) {
+          const req = pack(wide, k);
+          add(make(wide, req), { used: usedOf(req) });
+        }
+      }
+      add(make(wide, core), { used: usedOf(core) });
+      const top = pack(wide, must.length + 1);
+      add(make(wide, top), { used: usedOf(top) });
     }
-    const hasProps = item.kind === "armour" || item.martial;
-    if (hasProps || !n || item.kind === "flask") {
-      const q = baseQuery(item, settings, pct, { byType });
-      q.stats = [{ type: "and", filters: [] }];
-      pushStep(steps, q, { used: 0, total: n, propsOnly: true });
+    const loose = F.filter((f) => !f.must && f.ids.length === 1).slice(0, guest ? 3 : MAX_FILTERS);
+    if (loose.length >= 3 && item.kind !== "flask") {
+      const min = Math.max(1, Math.floor(loose.length / 2));
+      add(make({ byType: onlyType, noRarity: guest }, must, loose, min), { used: must.length + min, anyOf: true });
     }
+    const floorBase = { byType: onlyType, noRarity: false };
+    if (prop) {
+      const q = make(floorBase, [...must, prop]);
+      if (fits(q)) pushStep(steps, q, { used: must.length, total: n, propsOnly: true });
+      else add(make({ ...floorBase, noRarity: true }, [...must, prop]), { used: must.length, propsOnly: true });
+    }
+    if (must.length) add(make({ byType: onlyType, noRarity: guest }, must), { used: must.length });
+    if (!prop && !must.length && (!n || item.kind === "flask")) add(make({ byType: onlyType || item.kind === "flask", noRarity: guest }, []), { used: 0, propsOnly: true });
     const max = item.kind === "flask" ? Math.min(2, settings.maxSteps) : settings.maxSteps;
-    return { steps: trimSteps(steps.filter((x) => queryCost(x.query) <= authBudget), Math.max(1, max)), filters: F, tier: "auth" };
+    return { steps: trimSteps(steps, Math.max(1, max)), filters: F, prop: prop ? { text: prop.text, weight: prop.weight } : null, tier: guest ? "guest" : "auth" };
   }
   function uniqueTemplates(line) {
     const out = /* @__PURE__ */ new Map();
@@ -1790,7 +1875,7 @@
     cacheKey(item, c) {
       const s = c.settings;
       const sig = {
-        v: 5,
+        v: 6,
         g: this.game.id,
         l: c.league,
         tl: c.tradeLang,
@@ -1873,7 +1958,7 @@
       };
       let tier = this.trade.tier();
       let plan = makePlan(tier);
-      base.mods = plan.filters.map((f) => ({ text: f.text, weight: f.weight }));
+      base.mods = [...plan.filters.map((f) => ({ text: f.text, weight: f.weight })), ...plan.prop ? [plan.prop] : []].sort((a, b) => b.weight - a.weight);
       const preliminary = ninja ? { ...base, status: plan.steps.length ? "pending" : "done", source: "ninja", value: ninja.value } : null;
       if (preliminary) {
         const q = { status: { option: c.settings.status }, name: item.name, ...item.baseType ? { type: item.baseType } : {}, stats: [{ type: "and", filters: [] }] };
@@ -2183,6 +2268,11 @@
         } else if (msg.type === "focus") {
           if (Array.isArray(msg.uids)) this.focus.set(port, new Set(msg.uids));
           else this.focus.delete(port);
+        } else if (msg.type === "userSearch") {
+          try {
+            this.engine(msg.game || "poe2").trade.limiters.search.note(1);
+          } catch {
+          }
         } else if (msg.type === "forget") {
           for (const t of this.tasks.values()) t.subs.get(port)?.delete(msg.uid);
         } else if (msg.type === "reset") {
@@ -2893,6 +2983,7 @@
           if (r?.link) {
             ev.preventDefault();
             ev.stopPropagation();
+            if (r.linkKind !== "ninja") post({ type: "userSearch", game });
             window.open(r.link, "_blank", "noopener");
           }
         });

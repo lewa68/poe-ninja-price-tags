@@ -15,6 +15,7 @@ export class RateLimiter {
     this.chain = Promise.resolve();
     this.loaded = false;
     this.onWait = null; // (ms, reason) => void
+    this.reserve = 0;   // сколько запросов в каждом окне не трогаем
   }
 
   async load() {
@@ -34,7 +35,8 @@ export class RateLimiter {
     let wait = Math.max(0, this.blockedUntil - now);
     const usage = Math.min(1, Math.max(0.2, this.getUsage()));
     for (const [max, win] of this.rules) {
-      const allowed = Math.max(1, Math.floor(max * usage));
+      // два запроса в каждом окне всегда остаются человеку: он открывает ссылку, и сайт трейда ищет уже сам
+      const allowed = Math.max(1, Math.min(Math.floor(max * usage), max - this.reserve));
       const inWin = this.hits.filter((t) => t > now - win * 1000);
       if (inWin.length >= allowed) {
         const idx = inWin.length - allowed; // сколько старых записей должно выпасть из окна
@@ -65,6 +67,15 @@ export class RateLimiter {
     const p = this.chain.then(run, run);
     this.chain = p.catch(() => {});
     return p;
+  }
+
+  // Запрос, который сделаем не мы: пользователь открыл поиск на сайте трейда. Считаем его своим заранее,
+  // чтобы очередь подвинулась и сайт не получил отказ по лимиту.
+  note(n = 1) {
+    const now = this.env.now();
+    for (let i = 0; i < n; i++) this.hits.push(now);
+    this.hits.sort((a, b) => a - b);
+    this.save();
   }
 
   // Заголовки ответа: актуальные правила и то, что сервер насчитал сам.

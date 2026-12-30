@@ -5,6 +5,8 @@ import { modWeight } from './weights.js';
 const PROP_SLACK = 0.85; // запас на качество и руны, которые раздувают свойства надетой вещи
 const MIN_WEIGHT = 1.5;  // моды слабее в фильтры не идут
 const MAX_FILTERS = 9;
+const MUST_WEIGHT = 100; // мод, без которого сравнивать вещи бессмысленно (руна наследия)
+const CORE = 2;          // сколько самых весомых модов держим до последнего
 
 // Трейд считает "сложность" запроса и режет слишком тяжёлые. Без входа на сайт потолок очень низкий.
 // Цены сняты замерами: база 20, имя и тип по 5, блок filters 5 + 5 за каждую группу + 5 за каждый фильтр,
@@ -48,11 +50,11 @@ export function collectFilters(item, build, pct, hasStat) {
       const h = en.match(RES_RE.hybrid);
       if (h) { for (const part of [h[1], h[2]]) { if (part.toLowerCase() === 'chaos') chaos += m.value; else ele += m.value; } resTexts.push(m.text); continue; }
     }
-    const weight = modWeight(en, build) * (m.source === 'implicit' ? 0.5 : 1);
+    const weight = m.must ? MUST_WEIGHT : modWeight(en, build) * (m.source === 'implicit' ? 0.5 : 1);
     // Два мода с одним и тем же статом (префикс и крафт, например) трейд складывает: и мы ищем по сумме.
     const twin = m.value !== null ? out.find((f) => f.source === m.source && f.value !== null && !f.fixed === !m.fixed && f.ids.join() === m.ids.join()) : null;
     if (twin) { twin.value += m.value; twin.text += ` + ${m.text}`; twin.weight = Math.max(twin.weight, weight); continue; }
-    out.push({ ids: m.ids, value: m.value, negated: m.negated, weight, text: m.text, source: m.source, fixed: m.fixed });
+    out.push({ ids: m.ids, value: m.value, negated: m.negated, weight, text: m.text, source: m.source, fixed: m.fixed, must: !!m.must });
   }
   if (ele > 0) {
     const id = 'pseudo.pseudo_total_elemental_resistance';
@@ -95,22 +97,6 @@ function baseQuery(item, settings, pct, opts = {}) {
   } else {
     filters.type_filters = { filters: { category: { option: item.category }, ...(opts.noRarity ? {} : { rarity: { option: 'nonunique' } }) } };
   }
-  if (item.rarity !== 'unique' && !opts.noProps) {
-    const eq = {};
-    const k = pct / 100 * PROP_SLACK;
-    const p = item.props;
-    if (item.kind === 'armour') {
-      const defs = [['ar', p.armour], ['ev', p.evasion], ['es', p.es]].filter((d) => d[1]).sort((a, b) => b[1] - a[1]);
-      // в гостевом режиме берём только главную защиту
-      for (const [id, v] of opts.mainProp ? defs.slice(0, 1) : defs) eq[id] = { min: Math.floor(v * k) };
-      if (p.block && !opts.mainProp) eq.block = { min: Math.floor(p.block * k) };
-    } else if (item.martial) {
-      if (p.dps) eq.dps = { min: Math.floor(p.dps * k) };
-      if (!opts.mainProp && p.pdps && p.pdps >= p.dps * 0.6) eq.pdps = { min: Math.floor(p.pdps * k) };
-    }
-    if (!opts.mainProp && p.spirit && item.kind === 'weapon') eq.spirit = { min: Math.floor(p.spirit * k) };
-    if (Object.keys(eq).length) filters.equipment_filters = { filters: eq };
-  }
   if (Object.keys(filters).length) q.filters = filters;
   return q;
 }
@@ -129,50 +115,6 @@ function fitStats(q, F, limit, pct, budget) {
   return used.length;
 }
 
-function planGuestRare(item, F, settings, hasType) {
-  const pct = settings.minRollPct;
-  const n = F.length;
-  const budget = BUDGET.guest;
-  const onlyType = item.kind === 'jewel' || item.kind === 'flask' || item.kind === 'other' || !item.category;
-  const hasProps = item.kind === 'armour' || item.martial;
-  const steps = [];
-  const add = (opts, limit, meta = {}) => {
-    const q = baseQuery(item, settings, pct, { noRarity: true, mainProp: true, ...opts });
-    const used = limit > 0 ? fitStats(q, F, limit, pct, budget) : (q.stats = [{ type: 'and', filters: [] }], 0);
-    if (limit > 0 && !used) return;
-    if (queryCost(q) > budget) return;
-    pushStep(steps, q, { used, total: n, ...meta });
-  };
-  const fitCount = (opts) => { const q = baseQuery(item, settings, pct, { noRarity: true, mainProp: true, ...opts }); return fitStats(q, F, 9, pct, budget); };
-  // лесенка: точная база и сколько влезет модов -> на мод меньше -> любая база этого класса -> всё меньше модов
-  // трейд может не знать базу (старая или переименованная): тогда ищем только по классу
-  const typeOk = onlyType || !hasType || hasType(item.baseType);
-  const kT = typeOk ? fitCount({ byType: true }) : 0;
-  const kC = onlyType ? 0 : fitCount({ byType: false });
-  for (let k = kT; k >= 1 && k > kC && (onlyType || k >= kT - 1); k--) add({ byType: true }, k);
-  for (let k = kC; k >= 1; k--) add({ byType: false }, k);
-  // у брони свойство защиты съедает место трёх модов: пробуем и вариант без него, только по модам
-  if (item.kind === 'armour' && !onlyType) for (let k = Math.min(3, n); k >= 2; k--) add({ byType: false, noProps: true }, k);
-  // моды могли исчезнуть из игры (старая лига): последний шанс — любой из трёх главных модов
-  if (onlyType && n >= 3 && item.kind !== 'flask') {
-    const top = F.filter((f) => f.ids.length === 1).slice(0, 3); // четыре стата в группе трейд гостю уже не прощает
-    const q = baseQuery(item, settings, pct, { byType: true, noRarity: true, noProps: true });
-    const min = Math.max(1, Math.floor(top.length / 2));
-    q.stats = statGroups([], top, min, pct);
-    if (top.length >= 2 && queryCost(q) <= budget) pushStep(steps, q, { used: min, total: n, anyOf: true });
-  }
-  if (hasProps) {
-    const q = baseQuery(item, settings, pct, { byType: onlyType, noRarity: false, mainProp: true });
-    q.stats = [{ type: 'and', filters: [] }];
-    if (queryCost(q) > budget) add({ byType: onlyType }, 0, { propsOnly: true });
-    else pushStep(steps, q, { used: 0, total: n, propsOnly: true });
-  } else if (!n || item.kind === 'flask') {
-    add({ byType: onlyType || item.kind === 'flask', noProps: true }, 0, { propsOnly: true });
-  }
-  const max = item.kind === 'flask' ? Math.min(2, settings.maxSteps) : settings.maxSteps;
-  return { steps: trimSteps(steps, Math.max(1, max)), filters: F, tier: 'guest' };
-}
-
 function pushStep(steps, query, meta) {
   const key = JSON.stringify(query);
   if (steps.some((s) => s.key === key)) return;
@@ -184,39 +126,117 @@ function trimSteps(steps, max) {
   return [...steps.slice(0, max - 1), steps[steps.length - 1]];
 }
 
-// Редкие, волшебные и обычные вещи: экипировка, самоцветы.
+// Итоговое свойство вещи как ещё один кандидат в фильтры. Так вещи и ищут руками: у брони смотрят не на
+// отдельные моды защиты, а на то, сколько её на вещи в сумме; у оружия на урон в секунду того типа,
+// которого на нём больше (физический или стихийный).
+function propCandidate(item, pct, lean) {
+  const p = item.props || {};
+  const k = pct / 100 * PROP_SLACK;
+  const eq = {}; let weight = 0; let text = '';
+  if (item.kind === 'armour') {
+    const defs = [['ar', p.armour, 'Armour'], ['ev', p.evasion, 'Evasion'], ['es', p.es, 'Energy Shield']].filter((d) => d[1]).sort((a, b) => b[1] - a[1]);
+    // когда запрос должен быть коротким, берём только главную защиту
+    for (const [id, v] of lean ? defs.slice(0, 1) : defs) eq[id] = { min: Math.floor(v * k) };
+    if (p.block && !lean) eq.block = { min: Math.floor(p.block * k) };
+    if (defs.length) { weight = 6.5; text = defs.map((d) => `${d[2]} ${Math.round(d[1])}`).join(', '); }
+  } else if (item.martial) {
+    const phys = (p.pdps || 0) >= (p.edps || 0);
+    const v = phys ? p.pdps : p.edps;
+    if (v > 0) { eq[phys ? 'pdps' : 'edps'] = { min: Math.floor(v * k) }; text = `${phys ? 'Physical' : 'Elemental'} DPS ${Math.round(v)}`; }
+    else if (p.dps) { eq.dps = { min: Math.floor(p.dps * k) }; text = `DPS ${Math.round(p.dps)}`; }
+    weight = 9.5;
+  }
+  if (p.spirit && item.kind === 'weapon' && (!lean || !Object.keys(eq).length)) {
+    eq.spirit = { min: Math.floor(p.spirit * k) };
+    if (!weight) { weight = 8; text = `Spirit ${p.spirit}`; }
+  }
+  return Object.keys(eq).length ? { prop: true, eq, weight, text, ids: [] } : null;
+}
+
+// Редкие, волшебные и обычные вещи. Механизм один для всех: кандидаты в фильтры (моды и итоговое свойство)
+// выстраиваются по весу, в запрос идёт столько самых весомых, сколько трейд пропускает, а дальше запрос
+// ослабляется с конца: сначала "любой один мод может отсутствовать", потом половина, потом только главное.
+// Вход на трейде меняет лишь потолок сложности, то есть сколько кандидатов влезает.
 export function planRare(item, build, settings, hasStat, tier = 'auth', hasType = null, authBudget = BUDGET.auth) {
   const pct = settings.minRollPct;
+  const guest = tier === 'guest';
+  const budget = guest ? BUDGET.guest : authBudget;
   const F = collectFilters(item, build, pct, hasStat);
   const n = F.length;
-  if (tier === 'guest') return planGuestRare(item, F, settings, hasType);
-  const byType = item.kind === 'jewel' || item.kind === 'flask' || item.kind === 'other';
+  const prop = propCandidate(item, pct, guest);
+  const C = [...F, ...(prop ? [prop] : [])].sort((a, b) => b.weight - a.weight);
+  const must = F.filter((f) => f.must);
+  const onlyType = item.kind === 'jewel' || item.kind === 'flask' || item.kind === 'other' || !item.category;
   const steps = [];
-  const mk = (required, optional, optMin) => {
-    const q = baseQuery(item, settings, pct, { byType });
-    q.stats = statGroups(required, optional, optMin, pct);
+
+  const make = (base, req, opt = [], optMin = 0) => {
+    const q = baseQuery(item, settings, pct, base);
+    const pr = req.find((c) => c.prop);
+    if (pr) q.filters = { ...(q.filters || {}), equipment_filters: { filters: pr.eq } };
+    q.stats = statGroups(req.filter((c) => !c.prop), opt, optMin, pct);
     return q;
   };
-  if (n) {
-    const core = F.slice(0, Math.min(2, n));
-    const rest = F.slice(core.length);
+  const fits = (q) => queryCost(q) <= budget;
+  // k самых весомых кандидатов, которые помещаются в потолок сложности
+  const pack = (base, k) => {
+    const req = [];
+    for (const c of C) {
+      if (req.length >= k) break;
+      if (fits(make(base, [...req, c]))) req.push(c);
+    }
+    return req;
+  };
+  const usedOf = (req, extra = 0) => req.filter((c) => !c.prop).length + extra;
+  const add = (q, meta) => { if (fits(q)) pushStep(steps, q, { total: n, ...meta }); };
+
+  // Основа запроса: класс вещи (база неважна, её роль играют защита или урон). У самоцветов, фляг и прочего
+  // без класса основа одна: сама база. Гостю точная база обходится дешевле класса, и с ней влезает больше модов,
+  // поэтому сначала пробуем её, но только пока она даёт взять больше, чем класс.
+  const wide = { byType: onlyType, noRarity: guest };
+  const kWide = pack(wide, MAX_FILTERS + 1).length;
+  const typeOk = !hasType || hasType(item.baseType);
+  if (guest && !onlyType && typeOk && item.baseType) {
+    const exact = { byType: true, noRarity: true };
+    const kExact = pack(exact, MAX_FILTERS + 1).length;
+    for (let k = kExact; k > kWide && k >= kExact - 1 && k >= 1; k--) { const req = pack(exact, k); add(make(exact, req), { used: usedOf(req) }); }
+  }
+  if (kWide) {
+    const all = pack(wide, kWide);
+    add(make(wide, all), { used: usedOf(all) });
+    const core = pack(wide, Math.min(kWide, must.length + CORE));
+    // необязательная часть: одиночные статы из набранных (итоговое свойство остаётся обязательным)
+    const rest = all.filter((c) => !core.includes(c) && !c.prop && c.ids.length === 1);
+    const keep = all.filter((c) => !rest.includes(c));
     const r = rest.length;
-    pushStep(steps, mk(F, [], 0), { used: n, total: n });
-    if (r >= 1) pushStep(steps, mk(core, rest, r - 1), { used: core.length + r - 1, total: n });
-    if (r >= 3) pushStep(steps, mk(core, rest, Math.ceil(r / 2)), { used: core.length + Math.ceil(r / 2), total: n });
-    pushStep(steps, mk(core, [], 0), { used: core.length, total: n });
-    pushStep(steps, mk(F.slice(0, 1), [], 0), { used: 1, total: n });
-    // моды могли исчезнуть из игры (старая лига): последний шанс — любая половина модов
-    if (n >= 3) pushStep(steps, mk([], F, Math.max(1, Math.floor(n / 2))), { used: Math.max(1, Math.floor(n / 2)), total: n, anyOf: true });
+    const counted = r >= 2 && fits(make(wide, keep, rest, r - 1));
+    if (counted) {
+      add(make(wide, keep, rest, r - 1), { used: usedOf(keep, r - 1) });
+      if (r >= 4) add(make(wide, keep, rest, Math.ceil(r / 2)), { used: usedOf(keep, Math.ceil(r / 2)) });
+    } else {
+      // группа "количество" в потолок не влезла (гость) или собирать её не из чего: убираем по одному моду с конца
+      for (let k = kWide - 1; k > core.length; k--) { const req = pack(wide, k); add(make(wide, req), { used: usedOf(req) }); }
+    }
+    add(make(wide, core), { used: usedOf(core) });
+    const top = pack(wide, must.length + 1);
+    add(make(wide, top), { used: usedOf(top) });
   }
-  const hasProps = (item.kind === 'armour' || item.martial);
-  if (hasProps || !n || item.kind === 'flask') {
-    const q = baseQuery(item, settings, pct, { byType });
-    q.stats = [{ type: 'and', filters: [] }];
-    pushStep(steps, q, { used: 0, total: n, propsOnly: true });
+  // моды могли исчезнуть из игры (старая лига): последний шанс — любая половина главных модов
+  const loose = F.filter((f) => !f.must && f.ids.length === 1).slice(0, guest ? 3 : MAX_FILTERS);
+  if (loose.length >= 3 && item.kind !== 'flask') {
+    const min = Math.max(1, Math.floor(loose.length / 2));
+    add(make({ byType: onlyType, noRarity: guest }, must, loose, min), { used: must.length + min, anyOf: true });
   }
+  // пол цены: только итоговое свойство (и обязательные моды, если они есть), потом совсем голая основа
+  const floorBase = { byType: onlyType, noRarity: false };
+  if (prop) {
+    const q = make(floorBase, [...must, prop]);
+    if (fits(q)) pushStep(steps, q, { used: must.length, total: n, propsOnly: true });
+    else add(make({ ...floorBase, noRarity: true }, [...must, prop]), { used: must.length, propsOnly: true });
+  }
+  if (must.length) add(make({ byType: onlyType, noRarity: guest }, must), { used: must.length });
+  if (!prop && !must.length && (!n || item.kind === 'flask')) add(make({ byType: onlyType || item.kind === 'flask', noRarity: guest }, []), { used: 0, propsOnly: true });
   const max = item.kind === 'flask' ? Math.min(2, settings.maxSteps) : settings.maxSteps;
-  return { steps: trimSteps(steps.filter((x) => queryCost(x.query) <= authBudget), Math.max(1, max)), filters: F, tier: 'auth' };
+  return { steps: trimSteps(steps, Math.max(1, max)), filters: F, prop: prop ? { text: prop.text, weight: prop.weight } : null, tier: guest ? 'guest' : 'auth' };
 }
 
 // Шаблон мода уника из экономики poe.ninja: "(10-24)% increased ..." -> ключ и признак разброса.

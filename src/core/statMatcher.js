@@ -110,6 +110,14 @@ export class StatIndex {
     if (direct) return direct;
     const swapped = swapWords(n.key);
     if (swapped) { const r = tryKey(swapped, true); if (r) return r; }
+    // "an additional Arrow" на вещи против "# additional Arrows" в справочнике трейда
+    const one = n.key.match(/^(.*\b)an? additional (\w+)(.*)$/);
+    if (one) {
+      for (const plural of [`${one[2]}s`, one[2]]) {
+        const cands = domains.map((d) => this.byDomain.get(d)?.get(`${one[1]}# additional ${plural}${one[3]}`)).find((c) => c && c.length);
+        if (cands) return { ids: cands.map((c) => c.id), values: [1], domain: cands[0].id.split('.')[0], key: `${one[1]}# additional ${plural}${one[3]}`, negated: false };
+      }
+    }
     return null;
   }
 }
@@ -127,6 +135,7 @@ export function threshold(value, pct) {
   const t = value * pct / 100;
   const a = Math.abs(value);
   if (!Number.isInteger(value)) return Math.round(t * 10) / 10;
+  if (a <= 3) return value; // +1 к стрелам, +2 к уровню умений: на таких числах "чуть меньше" значит другой мод
   if (a < 10) return Math.round(t);
   return value >= 0 ? Math.floor(t) : Math.ceil(t);
 }
