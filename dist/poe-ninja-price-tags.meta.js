@@ -2,7 +2,7 @@
 // @name         poe.ninja Price Tags
 // @name:ru      poe.ninja Price Tags: цены на предметы в билдах
 // @namespace    https://github.com/lewa68/poe-ninja-price-tags
-// @version      0.3.0
+// @version      0.3.1
 // @description  Price tags on items in poe.ninja builds (PoE 2): trade listings plus the poe.ninja economy.
 // @description:ru Ценники на предметах в билдах poe.ninja (PoE 2): лоты трейда и экономика poe.ninja.
 // @author       lewa68

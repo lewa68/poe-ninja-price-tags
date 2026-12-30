@@ -15,6 +15,10 @@ function hash(str) {
   return (h2 >>> 0).toString(36) + (h1 >>> 0).toString(36);
 }
 
+const MIN_LISTINGS = 3;      // один-два лота на весь рынок — чаще чья-то фантазия, чем цена
+const FEW_LISTINGS = 6;      // при таком улове более строгая ступень почти наверняка пуста: её не проверяем
+const REFINE_UNIQUE_MIN = 1; // в основной валюте (divine): уники дешевле на трейде по роллам не уточняем
+
 const hasCyr = (s) => /[А-Яа-яЁё]/.test(String(s || ''));
 
 export function detectLang(d) {
@@ -64,7 +68,7 @@ export class Pricer {
   cacheKey(item, c) {
     const s = c.settings;
     const sig = {
-      v: 4, g: this.game.id, l: c.league, tl: c.tradeLang, st: s.status, p: s.minRollPct, ms: s.maxSteps, ru: s.refineUniques,
+      v: 5, g: this.game.id, l: c.league, tl: c.tradeLang, st: s.status, p: s.minRollPct, ms: s.maxSteps, ru: s.refineUniques,
       k: item.kind, r: item.rarity, n: item.rarity === 'unique' ? item.name : '', b: item.baseType, c: item.category,
       pr: [item.props.armour, item.props.evasion, item.props.es, item.props.block, Math.round(item.props.dps || 0), Math.round(item.props.pdps || 0), item.props.spirit],
       m: item.mods.map((m) => `${m.ids[0] || m.text}:${m.values.join('/')}`).sort(),
@@ -127,7 +131,8 @@ export class Pricer {
       if (ninja) {
         // цена poe.ninja уже отвечает на вопрос "почём такой уник без учёта роллов"
         plan.steps = plan.steps.filter((s) => !s.nameOnly);
-        if (!c.settings.refineUniques) plan.steps = [];
+        // дешёвый уник уточнять незачем: на сумму билда его роллы не влияют, а поиски на трейде считаные
+        if (!c.settings.refineUniques || !(ninja.value >= REFINE_UNIQUE_MIN)) plan.steps = [];
       }
       return plan;
     };
@@ -152,19 +157,28 @@ export class Pricer {
     const cached = await fresh(tier) || (tier === 'auth' && this.trade.loggedIn !== true ? await fresh('guest') : null);
     if (cached) return { result: { ...base, ...cached, uid: item.uid, augments, cached: true } };
 
-    const priority = item.kind === 'flask' ? 4 : item.rarity === 'unique' ? 3 : item.kind === 'jewel' ? 2 : 1;
+    // Порядок: сначала по одному поиску на каждую вещь без цены, потом уточнения, в самом конце уники,
+    // у которых цена poe.ninja и так уже показана.
+    const priority = item.rarity === 'unique' ? 20 : item.kind === 'flask' ? 3 : item.kind === 'jewel' ? 2 : 1;
+    let st = null; // состояние поиска между заходами
+    const begin = () => ({ lo: 0, hi: plan.steps.length - 1, best: null, weak: null, probes: 0, lastQuery: null, lastErr: null });
+    // Один заход = один поиск на трейде. Ответ с more: true значит "ещё не всё, верни меня в очередь".
     const run = async (onProgress) => {
       // пока стояли в очереди, могло выясниться, что входа на трейде нет
-      if (this.trade.tier() !== tier) { tier = this.trade.tier(); plan = makePlan(tier); }
-      const hit = await fresh(tier);
-      if (hit) return { ...base, ...hit, uid: item.uid, augments, cached: true };
-      let res = await this.runPlan(item, plan, c, base, ninja, onProgress, tier);
+      if (this.trade.tier() !== tier) { tier = this.trade.tier(); plan = makePlan(tier); st = null; }
+      if (!st) {
+        const hit = await fresh(tier);
+        if (hit) return { ...base, ...hit, uid: item.uid, augments, cached: true };
+        st = begin();
+      }
+      let res = await this.advance(item, plan, st, c, base, ninja, onProgress, tier);
       if (res.tooComplex) {
         // трейд не пустил тяжёлый запрос: повторяем по гостевым правилам
         this.trade.noteTooComplex(res.cost);
-        tier = 'guest'; plan = makePlan(tier);
-        res = await this.runPlan(item, plan, c, base, ninja, onProgress, tier);
+        tier = 'guest'; plan = makePlan(tier); st = begin();
+        res = await this.advance(item, plan, st, c, base, ninja, onProgress, tier);
       }
+      if (res.more) return res;
       if (res.status === 'done' || res.status === 'none') {
         const { uid, augments: _a, ...data } = res;
         this.env.storage.set(keyOf(tier), { ts: this.env.now(), data }).catch(() => {});
@@ -174,60 +188,69 @@ export class Pricer {
     return { result: preliminary || { ...base, status: 'queued' }, task: { key: keyOf(tier), priority, run } };
   }
 
-  async runPlan(item, plan, c, base, ninja, onProgress, tier) {
+  // Делает один поиск и либо отдаёт окончательный ответ, либо { more: true, partial } — то, что уже можно показать.
+  // Шаги идут от строгого к мягкому, поэтому самый строгий шаг с лотами ищем делением пополам.
+  async advance(item, plan, st, c, base, ninja, onProgress, tier) {
     const ex = await this.economy.exchange(c.league);
     const steps = plan.steps;
-    let lastQuery = null; let lastErr = null;
-    // Шаги идут от строгого к мягкому, поэтому самый строгий шаг с лотами ищем делением пополам:
-    // это 2-3 поиска вместо 5, а лимиты трейда жёсткие.
     const maxProbes = Math.max(1, Math.ceil(Math.log2(steps.length + 1)));
-    // Один-два лота на весь рынок — это чаще чья-то фантазия, чем цена: такой ответ держим про запас
-    // и идём к более мягкой ступени, где лотов хватает.
-    const MIN_LISTINGS = 3;
-    let lo = 0, hi = steps.length - 1, best = null, weak = null, probes = 0;
-    while (lo <= hi) {
-      const i = (lo + hi) >> 1;
-      const s = steps[i];
-      lastQuery = s.query;
-      probes++;
-      onProgress?.({ stage: 'search', step: Math.min(probes, maxProbes), of: maxProbes });
-      let found = null;
-      try { found = await this.trade.search(c.league, s.query, c.dataLang); }
-      catch (e) {
-        if (!(e instanceof TradeError) || e.kind !== 'query') throw e;
-        if (tier === 'auth' && /too complex/i.test(e.message)) return { tooComplex: true, cost: queryCost(s.query) };
-        lastErr = e; // этот вариант запроса трейд не понял — пробуем мягче
-      }
-      const n = found && found.result?.length ? found.total : 0;
-      if (n >= MIN_LISTINGS) { best = { i, s, found }; hi = i - 1; }
-      else { if (n > 0 && (!weak || i > weak.i)) weak = { i, s, found }; lo = i + 1; }
-    }
-    for (const pick of [best, weak]) {
-      if (!pick) continue;
+    // лоты найденной ступени -> готовый ответ; запоминаем, чтобы не читать их дважды
+    const price = async (pick) => {
+      if (pick.res !== undefined) return pick.res;
       const { i, s, found } = pick;
-      onProgress?.({ stage: 'fetch', step: maxProbes, of: maxProbes });
+      onProgress?.({ stage: 'fetch', step: Math.min(st.probes, maxProbes), of: maxProbes });
       // лоты читаем на языке трейда: цены от языка не зависят, зато получаем точные названия для ссылки
       const listings = await this.trade.fetchListings(found.result, found.id, c.tradeLang);
       const sum = summarize(listings, ex.rates);
       const sample = listings.find((l) => l?.item?.baseType)?.item;
       const known = sample ? { type: sample.baseType, name: s.query.name && sample.name ? sample.name : undefined } : null;
       const link = await this.trade.pageUrl(s.query, c.league, c.dataLang, c.tradeLang, known, found.id).catch(() => null);
-      lastQuery = s.query;
-      if (sum) {
-        return {
-          ...base, status: 'done', source: 'trade', value: sum.value, min: sum.min, median: sum.median, rows: sum.rows,
-          total: found.total, step: i + 1, steps: steps.length, used: s.used, of: s.total,
-          relaxed: i > 0 || s.used < s.total, propsOnly: !!s.propsOnly, nameOnly: !!s.nameOnly, link, tier, thin: found.total < MIN_LISTINGS,
-        };
+      pick.res = sum ? {
+        ...base, status: 'done', source: 'trade', value: sum.value, min: sum.min, median: sum.median, rows: sum.rows,
+        total: found.total, step: i + 1, steps: steps.length, used: s.used, of: s.total,
+        relaxed: i > 0 || s.used < s.total, propsOnly: !!s.propsOnly, nameOnly: !!s.nameOnly, link, tier, thin: found.total < MIN_LISTINGS,
+      } : null;
+      return pick.res;
+    };
+    if (st.lo <= st.hi) {
+      const i = (st.lo + st.hi) >> 1;
+      const s = steps[i];
+      st.lastQuery = s.query;
+      st.probes++;
+      onProgress?.({ stage: 'search', step: Math.min(st.probes, maxProbes), of: maxProbes });
+      let found = null;
+      try { found = await this.trade.search(c.league, s.query, c.dataLang); }
+      catch (e) {
+        if (!(e instanceof TradeError) || e.kind !== 'query') throw e;
+        if (tier === 'auth' && /too complex/i.test(e.message)) return { tooComplex: true, cost: queryCost(s.query) };
+        st.lastErr = e; // этот вариант запроса трейд не понял — пробуем мягче
+      }
+      const n = found && found.result?.length ? found.total : 0;
+      if (n >= MIN_LISTINGS) {
+        st.best = { i, s, found };
+        // лотов и так кот наплакал: строже искать бессмысленно, экономим поиск
+        st.hi = n <= FEW_LISTINGS ? st.lo - 1 : i - 1;
+      } else {
+        if (n > 0 && (!st.weak || i > st.weak.i)) st.weak = { i, s, found };
+        st.lo = i + 1;
+      }
+      if (st.lo <= st.hi) {
+        // поиск не закончен: показываем, что уже нашли, и пропускаем вперёд остальные вещи
+        return { more: true, partial: st.best ? await price(st.best) : null };
       }
     }
-    const link = lastQuery ? await this.trade.pageUrl(lastQuery, c.league, c.dataLang, c.tradeLang).catch(() => null) : null;
+    for (const pick of [st.best, st.weak]) {
+      if (!pick) continue;
+      const res = await price(pick);
+      if (res) return res;
+    }
+    const link = st.lastQuery ? await this.trade.pageUrl(st.lastQuery, c.league, c.dataLang, c.tradeLang).catch(() => null) : null;
     if (ninja) {
       // с такими роллами на трейде пусто: оставляем цену poe.ninja, а ссылку ведём на все лоты этого уника
       const q = { status: { option: c.settings.status }, name: item.name, type: item.baseType, stats: [{ type: 'and', filters: [] }] };
       const all = await this.trade.pageUrl(q, c.league, c.dataLang, c.tradeLang).catch(() => link);
       return { ...base, status: 'done', source: 'ninja', value: ninja.value, link: all, note: 'no-listings', noTrade: true, tier };
     }
-    return { ...base, status: 'none', source: 'trade', link, note: lastErr ? `query: ${lastErr.message}` : 'no-listings', steps: steps.length, tier };
+    return { ...base, status: 'none', source: 'trade', link, note: st.lastErr ? `query: ${st.lastErr.message}` : 'no-listings', steps: steps.length, tier };
   }
 }

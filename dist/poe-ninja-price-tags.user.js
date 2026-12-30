@@ -2,7 +2,7 @@
 // @name         poe.ninja Price Tags
 // @name:ru      poe.ninja Price Tags: цены на предметы в билдах
 // @namespace    https://github.com/lewa68/poe-ninja-price-tags
-// @version      0.3.0
+// @version      0.3.1
 // @description  Price tags on items in poe.ninja builds (PoE 2): trade listings plus the poe.ninja economy.
 // @description:ru Ценники на предметах в билдах poe.ninja (PoE 2): лоты трейда и экономика poe.ninja.
 // @author       lewa68
@@ -155,7 +155,7 @@
         return page;
       },
       sendMessage: async (msg) => messageHandler(msg),
-      getManifest: () => ({ name: "poe.ninja Price Tags", version: true ? "0.3.0" : "0.0.0" })
+      getManifest: () => ({ name: "poe.ninja Price Tags", version: true ? "0.3.1" : "0.0.0" })
     },
     storage: {
       sync: {
@@ -503,7 +503,7 @@
     // родовые (lineage) камни по экономике poe.ninja
     showAugments: true,
     // руны и ядра в гнёздах — в подсказке
-    limitUsage: 0.7,
+    limitUsage: 0.9,
     // доля лимита GGG, которую разрешено занимать
     useSession: true,
     // слать запросы с куками pathofexile2.com: вошедшему трейд разрешает подробные запросы
@@ -511,12 +511,21 @@
     displayCurrency: "auto",
     // auto | divine | exalted | chaos
     showPanel: true,
+    sv: 2,
+    // версия набора настроек, для переноса старых значений
     autoUpdate: true
     // ставить новые выпуски с GitHub без вопросов
   };
+  function migrate(s, stored) {
+    if (stored && (stored.sv || 1) < 2) {
+      if (s.limitUsage === 0.7) s.limitUsage = 0.9;
+      s.sv = 2;
+    }
+    return s;
+  }
   async function loadSettings() {
     const { settings } = await chrome.storage.sync.get("settings");
-    return { ...DEFAULTS, ...settings || {} };
+    return migrate({ ...DEFAULTS, ...settings || {} }, settings);
   }
   async function saveSettings(patch) {
     const cur = await loadSettings();
@@ -1676,6 +1685,9 @@
     h2 = Math.imul(h2 ^ h2 >>> 16, 2246822507) ^ Math.imul(h1 ^ h1 >>> 13, 3266489909);
     return (h2 >>> 0).toString(36) + (h1 >>> 0).toString(36);
   }
+  var MIN_LISTINGS = 3;
+  var FEW_LISTINGS = 6;
+  var REFINE_UNIQUE_MIN = 1;
   var hasCyr = (s) => /[А-Яа-яЁё]/.test(String(s || ""));
   function detectLang(d) {
     const sample = [d.typeLine, d.baseType, ...(d.explicitMods || []).slice(0, 3), ...(d.implicitMods || []).slice(0, 1)].join(" ");
@@ -1728,7 +1740,7 @@
     cacheKey(item, c) {
       const s = c.settings;
       const sig = {
-        v: 4,
+        v: 5,
         g: this.game.id,
         l: c.league,
         tl: c.tradeLang,
@@ -1801,7 +1813,7 @@
         const plan2 = planUnique(item, build2, c.settings, hasStat, ninja, tier2, budget);
         if (ninja) {
           plan2.steps = plan2.steps.filter((s) => !s.nameOnly);
-          if (!c.settings.refineUniques) plan2.steps = [];
+          if (!c.settings.refineUniques || !(ninja.value >= REFINE_UNIQUE_MIN)) plan2.steps = [];
         }
         return plan2;
       };
@@ -1821,21 +1833,29 @@
       };
       const cached = await fresh(tier) || (tier === "auth" && this.trade.loggedIn !== true ? await fresh("guest") : null);
       if (cached) return { result: { ...base, ...cached, uid: item.uid, augments, cached: true } };
-      const priority = item.kind === "flask" ? 4 : item.rarity === "unique" ? 3 : item.kind === "jewel" ? 2 : 1;
+      const priority = item.rarity === "unique" ? 20 : item.kind === "flask" ? 3 : item.kind === "jewel" ? 2 : 1;
+      let st = null;
+      const begin = () => ({ lo: 0, hi: plan.steps.length - 1, best: null, weak: null, probes: 0, lastQuery: null, lastErr: null });
       const run = async (onProgress) => {
         if (this.trade.tier() !== tier) {
           tier = this.trade.tier();
           plan = makePlan(tier);
+          st = null;
         }
-        const hit = await fresh(tier);
-        if (hit) return { ...base, ...hit, uid: item.uid, augments, cached: true };
-        let res = await this.runPlan(item, plan, c, base, ninja, onProgress, tier);
+        if (!st) {
+          const hit = await fresh(tier);
+          if (hit) return { ...base, ...hit, uid: item.uid, augments, cached: true };
+          st = begin();
+        }
+        let res = await this.advance(item, plan, st, c, base, ninja, onProgress, tier);
         if (res.tooComplex) {
           this.trade.noteTooComplex(res.cost);
           tier = "guest";
           plan = makePlan(tier);
-          res = await this.runPlan(item, plan, c, base, ninja, onProgress, tier);
+          st = begin();
+          res = await this.advance(item, plan, st, c, base, ninja, onProgress, tier);
         }
+        if (res.more) return res;
         if (res.status === "done" || res.status === "none") {
           const { uid, augments: _a, ...data } = res;
           this.env.storage.set(keyOf(tier), { ts: this.env.now(), data }).catch(() => {
@@ -1845,77 +1865,81 @@
       };
       return { result: preliminary || { ...base, status: "queued" }, task: { key: keyOf(tier), priority, run } };
     }
-    async runPlan(item, plan, c, base, ninja, onProgress, tier) {
+    // Делает один поиск и либо отдаёт окончательный ответ, либо { more: true, partial } — то, что уже можно показать.
+    // Шаги идут от строгого к мягкому, поэтому самый строгий шаг с лотами ищем делением пополам.
+    async advance(item, plan, st, c, base, ninja, onProgress, tier) {
       const ex = await this.economy.exchange(c.league);
       const steps = plan.steps;
-      let lastQuery = null;
-      let lastErr = null;
       const maxProbes = Math.max(1, Math.ceil(Math.log2(steps.length + 1)));
-      const MIN_LISTINGS = 3;
-      let lo = 0, hi = steps.length - 1, best = null, weak = null, probes = 0;
-      while (lo <= hi) {
-        const i = lo + hi >> 1;
+      const price = async (pick) => {
+        if (pick.res !== void 0) return pick.res;
+        const { i, s, found } = pick;
+        onProgress?.({ stage: "fetch", step: Math.min(st.probes, maxProbes), of: maxProbes });
+        const listings = await this.trade.fetchListings(found.result, found.id, c.tradeLang);
+        const sum = summarize(listings, ex.rates);
+        const sample = listings.find((l) => l?.item?.baseType)?.item;
+        const known = sample ? { type: sample.baseType, name: s.query.name && sample.name ? sample.name : void 0 } : null;
+        const link2 = await this.trade.pageUrl(s.query, c.league, c.dataLang, c.tradeLang, known, found.id).catch(() => null);
+        pick.res = sum ? {
+          ...base,
+          status: "done",
+          source: "trade",
+          value: sum.value,
+          min: sum.min,
+          median: sum.median,
+          rows: sum.rows,
+          total: found.total,
+          step: i + 1,
+          steps: steps.length,
+          used: s.used,
+          of: s.total,
+          relaxed: i > 0 || s.used < s.total,
+          propsOnly: !!s.propsOnly,
+          nameOnly: !!s.nameOnly,
+          link: link2,
+          tier,
+          thin: found.total < MIN_LISTINGS
+        } : null;
+        return pick.res;
+      };
+      if (st.lo <= st.hi) {
+        const i = st.lo + st.hi >> 1;
         const s = steps[i];
-        lastQuery = s.query;
-        probes++;
-        onProgress?.({ stage: "search", step: Math.min(probes, maxProbes), of: maxProbes });
+        st.lastQuery = s.query;
+        st.probes++;
+        onProgress?.({ stage: "search", step: Math.min(st.probes, maxProbes), of: maxProbes });
         let found = null;
         try {
           found = await this.trade.search(c.league, s.query, c.dataLang);
         } catch (e) {
           if (!(e instanceof TradeError) || e.kind !== "query") throw e;
           if (tier === "auth" && /too complex/i.test(e.message)) return { tooComplex: true, cost: queryCost(s.query) };
-          lastErr = e;
+          st.lastErr = e;
         }
         const n = found && found.result?.length ? found.total : 0;
         if (n >= MIN_LISTINGS) {
-          best = { i, s, found };
-          hi = i - 1;
+          st.best = { i, s, found };
+          st.hi = n <= FEW_LISTINGS ? st.lo - 1 : i - 1;
         } else {
-          if (n > 0 && (!weak || i > weak.i)) weak = { i, s, found };
-          lo = i + 1;
+          if (n > 0 && (!st.weak || i > st.weak.i)) st.weak = { i, s, found };
+          st.lo = i + 1;
+        }
+        if (st.lo <= st.hi) {
+          return { more: true, partial: st.best ? await price(st.best) : null };
         }
       }
-      for (const pick of [best, weak]) {
+      for (const pick of [st.best, st.weak]) {
         if (!pick) continue;
-        const { i, s, found } = pick;
-        onProgress?.({ stage: "fetch", step: maxProbes, of: maxProbes });
-        const listings = await this.trade.fetchListings(found.result, found.id, c.tradeLang);
-        const sum = summarize(listings, ex.rates);
-        const sample = listings.find((l) => l?.item?.baseType)?.item;
-        const known = sample ? { type: sample.baseType, name: s.query.name && sample.name ? sample.name : void 0 } : null;
-        const link2 = await this.trade.pageUrl(s.query, c.league, c.dataLang, c.tradeLang, known, found.id).catch(() => null);
-        lastQuery = s.query;
-        if (sum) {
-          return {
-            ...base,
-            status: "done",
-            source: "trade",
-            value: sum.value,
-            min: sum.min,
-            median: sum.median,
-            rows: sum.rows,
-            total: found.total,
-            step: i + 1,
-            steps: steps.length,
-            used: s.used,
-            of: s.total,
-            relaxed: i > 0 || s.used < s.total,
-            propsOnly: !!s.propsOnly,
-            nameOnly: !!s.nameOnly,
-            link: link2,
-            tier,
-            thin: found.total < MIN_LISTINGS
-          };
-        }
+        const res = await price(pick);
+        if (res) return res;
       }
-      const link = lastQuery ? await this.trade.pageUrl(lastQuery, c.league, c.dataLang, c.tradeLang).catch(() => null) : null;
+      const link = st.lastQuery ? await this.trade.pageUrl(st.lastQuery, c.league, c.dataLang, c.tradeLang).catch(() => null) : null;
       if (ninja) {
         const q = { status: { option: c.settings.status }, name: item.name, type: item.baseType, stats: [{ type: "and", filters: [] }] };
         const all = await this.trade.pageUrl(q, c.league, c.dataLang, c.tradeLang).catch(() => link);
         return { ...base, status: "done", source: "ninja", value: ninja.value, link: all, note: "no-listings", noTrade: true, tier };
       }
-      return { ...base, status: "none", source: "trade", link, note: lastErr ? `query: ${lastErr.message}` : "no-listings", steps: steps.length, tier };
+      return { ...base, status: "none", source: "trade", link, note: st.lastErr ? `query: ${st.lastErr.message}` : "no-listings", steps: steps.length, tier };
     }
   };
 
@@ -1997,7 +2021,16 @@
       this.broadcastStatus();
       try {
         const res = await next.run((pr) => this.notify(next, { status: "pending", progress: pr, ...next.preliminary || {} }));
-        this.notify(next, res);
+        if (res?.more) {
+          if (res.partial) next.preliminary = res.partial;
+          this.notify(next, next.preliminary ? { ...next.preliminary, status: "pending" } : { status: "queued" });
+          if (!next.resumed) {
+            next.resumed = true;
+            next.priority += 10;
+          }
+          next.seq = this.seq++;
+          if (next.subs.size) this.tasks.set(next.key, next);
+        } else this.notify(next, res);
         this.haltReason = null;
       } catch (e) {
         const kind = e instanceof TradeError ? e.kind : "error";
@@ -2037,7 +2070,7 @@
         if (!t) {
           t = { ...task, subs: /* @__PURE__ */ new Map(), seq: this.seq++, preliminary: result.value !== void 0 ? result : null };
           this.tasks.set(task.key, t);
-        }
+        } else if (t.preliminary && t.preliminary !== result) this.send(port, { type: "update", uid: msg.uid, result: { ...t.preliminary, status: "pending", uid: msg.uid } });
         if (!t.subs.has(port)) t.subs.set(port, /* @__PURE__ */ new Set());
         t.subs.get(port).add(msg.uid);
         this.broadcastStatus();
@@ -2116,7 +2149,7 @@
       maxSteps: "Сколько раз ослаблять запрос",
       maxSteps_h: "Если точных аналогов нет, запрос упрощается: сначала уходят самые бесполезные для билда моды. Больше попыток — точнее цена, но дольше из-за лимитов GGG.",
       refineUniques: "Уточнять уники на трейде по роллам",
-      refineUniques_h: "Сразу показывается цена poe.ninja за любой ролл, потом она уточняется по модам с разбросом значений.",
+      refineUniques_h: "Сразу показывается цена poe.ninja за любой ролл, потом она уточняется по модам с разбросом значений. Уники дешевле 1 div не уточняются: на сумму билда их роллы не влияют, а поиски на трейде считаные.",
       priceFlasks: "Оценивать флаконы и чармы",
       priceGems: "Оценивать родовые (lineage) камни",
       showAugments: "Считать руны и ядра в гнёздах",
@@ -2235,7 +2268,7 @@
       maxSteps: "How many times to relax the query",
       maxSteps_h: "When nothing matches, the query is simplified: the least useful mods for the build go first. More attempts give a better price but take longer under GGG limits.",
       refineUniques: "Refine uniques on trade by rolls",
-      refineUniques_h: "The poe.ninja price for any roll shows at once, then it is refined by the mods that actually roll.",
+      refineUniques_h: "The poe.ninja price for any roll shows at once, then it is refined by the mods that actually roll. Uniques under 1 div are not refined: their rolls do not move the build total and trade searches are scarce.",
       priceFlasks: "Price flasks and charms",
       priceGems: "Price lineage gems",
       showAugments: "Count socketed runes and cores",
@@ -2921,7 +2954,7 @@
         if (r.tier === "guest" && r.source === "trade") guest = true;
         if (r.value !== void 0 && isFinite(r.value)) {
           total += r.value;
-          if (r.status === "done") priced++;
+          priced++;
         }
         for (const a of r.augments || []) if (a.value) sockets += a.value;
       }

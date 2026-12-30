@@ -272,7 +272,7 @@
       if (r.league) { league = r.league; sub = sub || !!r.substituted; }
       if (r.error && r.value === undefined) err = r.error;
       if (r.tier === 'guest' && r.source === 'trade') guest = true;
-      if (r.value !== undefined && isFinite(r.value)) { total += r.value; if (r.status === 'done') priced++; }
+      if (r.value !== undefined && isFinite(r.value)) { total += r.value; priced++; }
       for (const a of r.augments || []) if (a.value) sockets += a.value;
     }
     panel.classList.toggle('pnp-collapsed', collapsed);

@@ -65,7 +65,15 @@ export class PriceService {
     this.broadcastStatus();
     try {
       const res = await next.run((pr) => this.notify(next, { status: 'pending', progress: pr, ...(next.preliminary || {}) }));
-      this.notify(next, res);
+      if (res?.more) {
+        // Задача сделала один поиск и просит продолжения. Показываем, что уже есть, и ставим её
+        // за теми, кто ещё не искал ни разу: так вся страница получает цены быстро, а уточнения идут следом.
+        if (res.partial) next.preliminary = res.partial;
+        this.notify(next, next.preliminary ? { ...next.preliminary, status: 'pending' } : { status: 'queued' });
+        if (!next.resumed) { next.resumed = true; next.priority += 10; }
+        next.seq = this.seq++;
+        if (next.subs.size) this.tasks.set(next.key, next);
+      } else this.notify(next, res);
       this.haltReason = null;
     } catch (e) {
       const kind = e instanceof TradeError ? e.kind : 'error';
@@ -96,6 +104,7 @@ export class PriceService {
       let t = this.tasks.get(task.key);
       if (this.running && this.running.key === task.key) t = this.running;
       if (!t) { t = { ...task, subs: new Map(), seq: this.seq++, preliminary: result.value !== undefined ? result : null }; this.tasks.set(task.key, t); }
+      else if (t.preliminary && t.preliminary !== result) this.send(port, { type: 'update', uid: msg.uid, result: { ...t.preliminary, status: 'pending', uid: msg.uid } });
       if (!t.subs.has(port)) t.subs.set(port, new Set());
       t.subs.get(port).add(msg.uid);
       this.broadcastStatus();
