@@ -17,7 +17,7 @@ const bow = { inventoryId: 'Weapon', name: 'Hate Mark', typeLine: 'Obliterator B
   explicitMods: ['74% increased [Physical] Damage', '+165 to [Accuracy] Rating', 'Adds 7 to 210 [Lightning|Lightning] Damage', 'Adds 58 to 89 [Cold|Cold] Damage', '+4 to Level of all [Projectile] Skills', 'Bow [Attack|Attacks] have +142% [Surpassing] chance to fire an additional [Projectile]', '22% chance to gain [Onslaught] on Killing Hits with this Weapon'],
   sockets: [{ group: 0, type: 'rune' }, { group: 1, type: 'rune' }], socketedItems: [{ typeLine: 'Legacy of Test Bow', baseType: 'Legacy of Test Bow', frameType: 5, explicitMods: ['Bows: Bow [Attack|Attacks] fire an additional Arrow'], properties: [] }, { typeLine: 'Some Rune', frameType: 5, explicitMods: ['Bows: Bow [Attack|Attacks] have +50% [Surpassing] chance to fire an additional [Projectile]'] }] };
 
-test('лук с руной наследия: руна в каждом запросе, +4 остаётся +4, урон стихийный', { skip: !have }, () => {
+test('лук с руной наследия: руна в каждом запросе, +4 остаётся +4, урон общий', { skip: !have }, () => {
   const stats = JSON.parse(fs.readFileSync(STATS, 'utf8')).result;
   const filters = JSON.parse(fs.readFileSync(FILTERS, 'utf8')).result;
   const idx = new StatIndex(stats);
@@ -41,8 +41,12 @@ test('лук с руной наследия: руна в каждом запро
     // первый шаг держит и уровни умений, и шанс доп. снаряда
     assert.ok(plan.steps[0].query.stats[0].filters.some((f) => f.id === proj));
     assert.ok(plan.steps[0].query.stats[0].filters.some((f) => f.id === 'explicit.stat_2463230181'));
-    assert.match(plan.prop.text, /Elemental DPS/);
+    assert.match(plan.prop.text, /^DPS 379/); // физика и стихии вместе: общий урон
   }
   const auth = planRare(item, build, DEFAULTS, (id) => idx.byId.has(id), 'auth', () => true);
-  assert.deepEqual(Object.keys(auth.steps[0].query.filters.equipment_filters.filters), ['edps']);
+  assert.deepEqual(auth.steps[0].query.filters.equipment_filters.filters, { dps: { min: 257 } });
+  // чистое оружие ищется по своему типу урона
+  const pure = (props) => planRare({ ...item, props: { ...item.props, ...props } }, build, DEFAULTS, (id) => idx.byId.has(id), 'auth', () => true).prop.text;
+  assert.match(pure({ pdps: 400, edps: 20, dps: 420 }), /^Physical DPS 400/);
+  assert.match(pure({ pdps: 0, edps: 350, dps: 350 }), /^Elemental DPS 350/);
 });

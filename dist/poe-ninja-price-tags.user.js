@@ -2,7 +2,7 @@
 // @name         poe.ninja Price Tags
 // @name:ru      poe.ninja Price Tags: цены на предметы в билдах poe.ninja и Mobalytics
 // @namespace    https://github.com/lewa68/poe-ninja-price-tags
-// @version      0.4.1
+// @version      0.4.2
 // @description  Price tags on items in poe.ninja and Mobalytics builds (PoE 2): trade listings plus the poe.ninja economy.
 // @description:ru Ценники на предметах в билдах poe.ninja и Mobalytics (PoE 2): лоты трейда и экономика poe.ninja.
 // @author       lewa68
@@ -157,7 +157,7 @@
         return page;
       },
       sendMessage: async (msg) => messageHandler(msg),
-      getManifest: () => ({ name: "poe.ninja Price Tags", version: true ? "0.4.1" : "0.0.0" })
+      getManifest: () => ({ name: "poe.ninja Price Tags", version: true ? "0.4.2" : "0.0.0" })
     },
     storage: {
       sync: {
@@ -1508,6 +1508,7 @@
   var MIN_WEIGHT = 1.5;
   var MAX_FILTERS = 9;
   var MUST_WEIGHT = 100;
+  var MIXED_SHARE = 0.15;
   var CORE = 2;
   var BUDGET = { guest: 50, auth: 150 };
   function queryCost(q) {
@@ -1656,14 +1657,17 @@
         text = defs.map((d) => `${d[2]} ${Math.round(d[1])}`).join(", ");
       }
     } else if (item.martial) {
-      const phys = (p.pdps || 0) >= (p.edps || 0);
-      const v = phys ? p.pdps : p.edps;
-      if (v > 0) {
-        eq[phys ? "pdps" : "edps"] = { min: Math.floor(v * k) };
-        text = `${phys ? "Physical" : "Elemental"} DPS ${Math.round(v)}`;
-      } else if (p.dps) {
-        eq.dps = { min: Math.floor(p.dps * k) };
-        text = `DPS ${Math.round(p.dps)}`;
+      const pd = p.pdps || 0;
+      const ed = p.edps || 0;
+      const total = p.dps || pd + ed;
+      const minor = Math.min(pd, ed);
+      if (total > 0 && minor < total * MIXED_SHARE) {
+        const phys = pd >= ed;
+        eq[phys ? "pdps" : "edps"] = { min: Math.floor((phys ? pd : ed) * k) };
+        text = `${phys ? "Physical" : "Elemental"} DPS ${Math.round(phys ? pd : ed)}`;
+      } else if (total > 0) {
+        eq.dps = { min: Math.floor(total * k) };
+        text = `DPS ${Math.round(total)}`;
       }
       weight = 9.5;
     }
@@ -1875,7 +1879,7 @@
     cacheKey(item, c) {
       const s = c.settings;
       const sig = {
-        v: 6,
+        v: 7,
         g: this.game.id,
         l: c.league,
         tl: c.tradeLang,

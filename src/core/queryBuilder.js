@@ -6,6 +6,7 @@ const PROP_SLACK = 0.85; // запас на качество и руны, кот
 const MIN_WEIGHT = 1.5;  // моды слабее в фильтры не идут
 const MAX_FILTERS = 9;
 const MUST_WEIGHT = 100; // мод, без которого сравнивать вещи бессмысленно (руна наследия)
+const MIXED_SHARE = 0.15; // если второго типа урона на оружии меньше этой доли, оно считается чистым
 const CORE = 2;          // сколько самых весомых модов держим до последнего
 
 // Трейд считает "сложность" запроса и режет слишком тяжёлые. Без входа на сайт потолок очень низкий.
@@ -127,8 +128,8 @@ function trimSteps(steps, max) {
 }
 
 // Итоговое свойство вещи как ещё один кандидат в фильтры. Так вещи и ищут руками: у брони смотрят не на
-// отдельные моды защиты, а на то, сколько её на вещи в сумме; у оружия на урон в секунду того типа,
-// которого на нём больше (физический или стихийный).
+// отдельные моды защиты, а на то, сколько её на вещи в сумме; у оружия на урон в секунду: общий, если на нём
+// намешаны физика и стихии, и своего типа, если оно чистое.
 function propCandidate(item, pct, lean) {
   const p = item.props || {};
   const k = pct / 100 * PROP_SLACK;
@@ -140,10 +141,14 @@ function propCandidate(item, pct, lean) {
     if (p.block && !lean) eq.block = { min: Math.floor(p.block * k) };
     if (defs.length) { weight = 6.5; text = defs.map((d) => `${d[2]} ${Math.round(d[1])}`).join(', '); }
   } else if (item.martial) {
-    const phys = (p.pdps || 0) >= (p.edps || 0);
-    const v = phys ? p.pdps : p.edps;
-    if (v > 0) { eq[phys ? 'pdps' : 'edps'] = { min: Math.floor(v * k) }; text = `${phys ? 'Physical' : 'Elemental'} DPS ${Math.round(v)}`; }
-    else if (p.dps) { eq.dps = { min: Math.floor(p.dps * k) }; text = `DPS ${Math.round(p.dps)}`; }
+    // Чистое оружие ищем по своему типу урона, смешанное по общему: у лука с физикой и стихиями
+    // цену делает сумма, а не большая из половин.
+    const pd = p.pdps || 0; const ed = p.edps || 0; const total = p.dps || pd + ed;
+    const minor = Math.min(pd, ed);
+    if (total > 0 && minor < total * MIXED_SHARE) {
+      const phys = pd >= ed;
+      eq[phys ? 'pdps' : 'edps'] = { min: Math.floor((phys ? pd : ed) * k) }; text = `${phys ? 'Physical' : 'Elemental'} DPS ${Math.round(phys ? pd : ed)}`;
+    } else if (total > 0) { eq.dps = { min: Math.floor(total * k) }; text = `DPS ${Math.round(total)}`; }
     weight = 9.5;
   }
   if (p.spirit && item.kind === 'weapon' && (!lean || !Object.keys(eq).length)) {
