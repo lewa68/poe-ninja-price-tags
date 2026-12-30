@@ -37,6 +37,9 @@ function normalizeTemplate(text) {
   return { key: s, slots, local };
 }
 
+// Ключ шаблона трейда: тот же, что даёт normalizeLine для строки предмета на том же языке.
+export const templateKey = (text) => normalizeTemplate(text).key;
+
 const SWAPS = [
   ['increased', 'reduced'], ['more', 'less'],
   ['увеличение', 'уменьшение'], ['увеличен', 'уменьшен'], ['увеличена', 'уменьшена'], ['увеличено', 'уменьшено'],
@@ -137,5 +140,5 @@ export function threshold(value, pct) {
   if (!Number.isInteger(value)) return Math.round(t * 10) / 10;
   if (a <= 3) return value; // +1 к стрелам, +2 к уровню умений: на таких числах "чуть меньше" значит другой мод
   if (a < 10) return Math.round(t);
-  return value >= 0 ? Math.floor(t) : Math.ceil(t);
+  return value >= 0 ? Math.floor(t + 1e-6) : Math.ceil(t - 1e-6);
 }

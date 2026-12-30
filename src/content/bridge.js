@@ -46,10 +46,9 @@
       if (DROP.has(k)) continue;
       const v = item[k];
       if (k === 'socketedItems') {
-        out[k] = (v || []).map((s) => ({ id: s.id, typeLine: s.typeLine, baseType: s.baseType, icon: s.icon, frameType: s.frameType, frameTypeId: s.frameTypeId, support: s.support }));
-      } else if (k === 'mods' && v && typeof v === 'object') {
-        continue; // внутренние идентификаторы статов расширению не нужны
-      } else out[k] = v;
+        // моды и свойства руны нужны, чтобы узнать руну наследия и понять, какая строка вещи от неё
+        out[k] = (v || []).map((s) => ({ id: s.id, typeLine: s.typeLine, baseType: s.baseType, name: s.name, icon: s.icon, frameType: s.frameType, frameTypeId: s.frameTypeId, support: s.support, explicitMods: s.explicitMods, implicitMods: s.implicitMods, enchantMods: s.enchantMods, runeMods: s.runeMods, properties: s.properties, descrText: s.descrText, secDescrText: s.secDescrText }));
+      } else out[k] = v; // mods (внутренние имена модов и выпавшие числа) тоже идут дальше: по ним определяется тир
     }
     try { return JSON.parse(JSON.stringify(out)); } catch { return null; }
   }

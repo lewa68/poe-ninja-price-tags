@@ -1,5 +1,5 @@
 // Разбор предмета из JSON poe.ninja (формат как у API GGG) в удобную модель.
-import { stripMarkup, scalarValue, normalizeLine } from './statMatcher.js';
+import { stripMarkup, scalarValue, normalizeLine, templateKey } from './statMatcher.js';
 
 const MOD_SOURCES = [
   // поле, домены трейда по очереди, метка источника
@@ -66,25 +66,82 @@ const WEAPON_LOCAL_RE = /^(adds # to # (physical|fire|cold|lightning|chaos) dama
 const EXACT_RE = /to level of /i;
 // Руна наследия (Aldur's Legacy превращает уник в руну и намертво вставляет её в вещь): отдельно такую
 // руну не купить, поэтому её мод ищем на самой вещи и держим в запросе до последнего.
-const LEGACY_NAME_RE = /^(legacy of |наследие )/i;
+const LEGACY_NAME_RE = /^(legacy of |наследие )|aldur.s legacy|наследие альдура/i;
 const LEGACY_HINT_RE = /aldur.s legacy|наследие альдура/i;
-function legacyKeys(d) {
-  const keys = new Set();
+// Руны в гнёздах вещи: название, строки модов (без названия класса вещи) и признак руны наследия.
+function socketedRunes(d) {
+  const out = [];
   for (const s of d.socketedItems || []) {
-    const name = stripMarkup(s.typeLine || s.baseType || s.name || '');
-    if (LEGACY_HINT_RE.test(name)) continue; // сама заготовка, в редкой вещи ей делать нечего
+    if (!s || rarityOf(s) !== 'currency') continue;
+    const name = stripMarkup(s.typeLine || s.baseType || s.name || '').trim();
     let hint = LEGACY_NAME_RE.test(name);
-    if (!hint) { try { hint = LEGACY_HINT_RE.test(JSON.stringify([s.properties, s.descrText, s.secDescrText, s.limit, s.requirements])); } catch { hint = false; } }
-    if (!hint) continue;
-    for (const raw of s.explicitMods || []) {
+    if (!hint) { try { hint = LEGACY_HINT_RE.test(JSON.stringify([s.properties, s.descrText, s.secDescrText, s.limit, s.requirements, s.flavourText])); } catch { hint = false; } }
+    const keys = new Set();
+    for (const raw of [...(s.explicitMods || []), ...(s.runeMods || []), ...(s.enchantMods || []), ...(s.implicitMods || [])]) {
       for (const part of stripMarkup(raw).split(/\n/)) {
         // "Bows: 50% increased Attack Speed" -> сам мод без названия класса вещи
         const line = part.replace(/^[^:\d+\-−–%]{2,40}:\s+/, '').trim();
         if (line) keys.add(normalizeLine(line).key);
       }
     }
+    out.push({ name, hint, keys });
   }
-  return keys;
+  return out;
+}
+
+// Помечает обязательными моды рун, которые нельзя купить отдельно (isBound решает, какие это руны).
+// Строки берутся из общего списка модов рун на вещи. Если руна своих строк не назвала, ей достаются те,
+// на которые не претендует ни одна обычная руна.
+export function applyBoundRunes(item, isBound, tables) {
+  const runes = item.runes || [];
+  const bound = runes.filter((r) => isBound(r));
+  if (!bound.length || !(item.runeLines || []).length) return 0;
+  const free = new Set(); for (const r of runes) if (!bound.includes(r)) for (const k of r.keys) free.add(k);
+  const own = new Set(); for (const r of bound) for (const k of r.keys) own.add(k);
+  const claimed = item.runeLines.some((l) => own.has(l.key));
+  let n = 0;
+  for (const l of item.runeLines) {
+    const mine = claimed ? own.has(l.key) : !free.has(l.key);
+    if (!mine || item.mods.some((m) => m.must && m.runeKey === l.key)) continue;
+    const m = tables.dataIndex.match(l.text, ['rune'], item.kind === 'armour' || item.martial);
+    if (!m) continue;
+    item.mods.push({ text: l.text, source: 'rune', ids: m.ids, values: m.values, value: scalarValue(m.values), negated: !!m.negated, enText: tables.enIndex.textOf(m.ids[0]) || l.text, must: true, runeKey: l.key });
+    n++;
+  }
+  return n;
+}
+
+// Тиры модов. Источник (poe.ninja) называет каждый мод вещи по внутреннему имени ("IncreasedLife8") и даёт
+// выпавшие числа, таблица тиров знает диапазон этого тира. Отсюда для каждой строки вещи получаем:
+// какую долю от её значения составляет нижняя граница тира (floorPct) и какой это тир по счёту.
+// Доля, а не само число: качество и катализаторы раздувают значение на вещи, а граница тира дана без них.
+const TIER_GROUPS = ['explicit', 'fractured', 'desecrated', 'crafted'];
+function tierLines(d, tiers) {
+  const acc = new Map();
+  if (!tiers || !d.mods || typeof d.mods !== 'object') return acc;
+  for (const grp of TIER_GROUPS) {
+    for (const mm of d.mods[grp] || []) {
+      const t = mm && tiers.m[mm.id];
+      if (!t) continue;
+      const [rank, count, stats, lines] = t;
+      for (const line of lines) {
+        if (line.length < 2) continue;
+        let act = 0; let fl = 0; let ok = true;
+        for (const si of line.slice(1)) {
+          const st = stats[si]; const a = mm.stats?.[st[0]];
+          if (typeof a !== 'number' || a <= 0 || st[1] <= 0) { ok = false; break; }
+          act += a; fl += Math.min(st[1], a);
+        }
+        if (!ok || act <= 0) continue;
+        const k = `${grp}|${tiers.k[line[0]]}`;
+        const e = acc.get(k) || { act: 0, fl: 0, rank: Infinity, count: 1 };
+        e.act += act; e.fl += fl;
+        if (rank < e.rank) { e.rank = rank; e.count = count; }
+        acc.set(k, e);
+      }
+    }
+  }
+  return acc;
 }
 
 export const slugOf = (name) => String(name || '').toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -132,6 +189,7 @@ export function parseItem(d, game, tables) {
   const preferLocal = kind === 'armour' || martial || (noProps && kind === 'weapon');
 
   const mods = [];
+  const tierMap = kind !== 'currency' && kind !== 'gem' && rarity !== 'unique' ? tierLines(d, tables.tiers) : new Map();
   if (kind !== 'currency' && kind !== 'gem') {
     for (const [field, domains, source] of MOD_SOURCES) {
       for (const line of d[field] || []) {
@@ -145,24 +203,13 @@ export function parseItem(d, game, tables) {
           if (martial && WEAPON_LOCAL_RE.test(en)) mod.inProps = true;
         }
         if (EXACT_RE.test(en) && mod.value !== null) mod.fixed = true;
+        if (m && tierMap.size && mod.value !== null && mod.value > 0) {
+          const enTpl = enIndex.textOf(m.ids[0]);
+          const ti = tierMap.get(`${source}|${enTpl ? templateKey(enTpl) : m.key}`) || tierMap.get(`${source}|${m.key}`);
+          if (ti) { mod.floorPct = Math.min(100, 100 * ti.fl / ti.act); mod.tier = ti.rank + 1; mod.tiers = ti.count; }
+        }
         mods.push(mod);
       }
-    }
-  }
-
-  // Моды руны наследия: из общего списка модов рун берём только те, что даёт она.
-  const legacy = kind !== 'currency' && kind !== 'gem' ? legacyKeys(d) : new Set();
-  if (legacy.size) {
-    // общий список модов рун на вещи; если источник его не дал, берём строки самой руны
-    const lines = (d.runeMods && d.runeMods.length ? d.runeMods : []).flatMap((l) => stripMarkup(l).split(/\n/)).map((l) => l.trim()).filter(Boolean);
-    const seen = new Set();
-    for (const line of lines) {
-      const key = normalizeLine(line).key;
-      if (!legacy.has(key) || seen.has(key)) continue;
-      seen.add(key);
-      const m = dataIndex.match(line, ['rune'], preferLocal);
-      if (!m) continue;
-      mods.push({ text: line, source: 'rune', ids: m.ids, values: m.values, value: scalarValue(m.values), negated: !!m.negated, enText: enIndex.textOf(m.ids[0]) || line, must: true });
     }
   }
 
@@ -181,17 +228,25 @@ export function parseItem(d, game, tables) {
   let baseType = d.baseType || d.typeLine || '';
   if (!baseType && d.pnpSlug && tables.types) baseType = typeBySlug(tables.types, d.pnpSlug) || '';
 
+  const equip = kind !== 'currency' && kind !== 'gem';
+  const runes = equip ? socketedRunes(d) : [];
+  const runeLines = equip ? (d.runeMods || []).flatMap((l) => stripMarkup(l).split(/\n/)).map((l) => l.trim()).filter(Boolean).map((text) => ({ text, key: normalizeLine(text).key })) : [];
+
   const augments = (d.socketedItems || [])
     .filter((s) => rarityOf(s) === 'currency')
     .map((s) => ({ name: s.typeLine || s.baseType, icon: s.icon }));
 
-  return {
+  const item = {
     uid: d.id, name: d.name || '', typeLine: d.typeLine || baseType, baseType,
     rarity, inventoryId: inv, ilvl: d.ilvl || 0, corrupted: !!d.corrupted, icon: d.icon,
     kind, category, props, mods, martial, augments,
+    runes, runeLines,
     support: !!d.support, lineage: (!!d.pnpLineage || /LineageSupports|Lineage|Родов/i.test(d.properties?.[0]?.name || '')) && !!d.support,
     tagsText,
   };
+  // руну наследия видно уже по названию; остальные непродаваемые руны найдёт оценщик по экономике
+  applyBoundRunes(item, (r) => r.hint, tables);
+  return item;
 }
 
 // Короткое описание билда для весов модов.

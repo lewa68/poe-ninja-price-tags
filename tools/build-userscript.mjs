@@ -39,6 +39,7 @@ const header = `// ==UserScript==
 // @connect      pathofexile2.com
 // @connect      pathofexile.com
 // @connect      poe.ninja
+// @connect      repoe-fork.github.io
 // @run-at       document-idle
 // @noframes
 // ==/UserScript==

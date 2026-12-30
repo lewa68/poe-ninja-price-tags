@@ -51,6 +51,7 @@ export class Economy {
     const p = (async () => {
       const n = this.game.ninja;
       const byName = new Map(); const byNorm = new Map(); const rates = new Map(); let primary = 'divine'; let core = null;
+      const known = new Set(); const loaded = new Set(); // все названия категории, даже без сделок; какие категории пришли
       const types = [...n.exchangeTypes];
       const worker = async () => {
         for (;;) {
@@ -59,6 +60,8 @@ export class Economy {
             const url = `${n.apiBase}${n.exchangePath}?league=${encodeURIComponent(league)}&type=${encodeURIComponent(type)}`;
             const j = await this.getJson(url, `eco:${this.game.id}:x:${league}:${type}`);
             const names = new Map((j.items || []).map((i) => [i.id, i]));
+            if ((j.items || []).length) loaded.add(type);
+            for (const i of j.items || []) { known.add(String(i.name).toLowerCase()); known.add(normName(i.name)); }
             for (const l of j.lines || []) {
               const it = names.get(l.id); if (!it) continue;
               const rec = { value: l.primaryValue, type, id: l.id, name: it.name, detailsId: it.detailsId };
@@ -77,7 +80,9 @@ export class Economy {
       for (const [id, r] of Object.entries(core?.rates || {})) { if (r > 0) { coreRates[id] = r; if (!rates.has(id)) rates.set(id, 1 / r); } }
       // find: точное название, а если его нет (источник знает только slug) — без пробелов и знаков
       const find = (name) => byName.get(String(name).toLowerCase()) || byNorm.get(normName(name)) || null;
-      return { byName, find, rates, primary, coreRates };
+      // knows: такая вещь в обменнике вообще бывает (пусть сейчас и без цены)
+      const knows = (name) => known.has(String(name).toLowerCase()) || known.has(normName(name));
+      return { byName, find, knows, loaded, rates, primary, coreRates };
     })();
     this.mem.set(key, p);
     p.catch(() => this.mem.delete(key));

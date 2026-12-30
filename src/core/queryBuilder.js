@@ -37,33 +37,50 @@ function statFilter(id, value, pct, negated) {
   return f;
 }
 
+// Тир мода меняет его вес: верхние тиры и делают цену, нижние почти ничего не стоят.
+function tierFactor(m) {
+  if (!m.tier || !(m.tiers >= 4)) return 1;
+  if (m.tier === 1) return 1.2;
+  if (m.tier === 2) return 1.1;
+  if (m.tier === 3) return 1;
+  if (m.tier <= 5) return 0.85;
+  return 0.65;
+}
+
 // Превращает моды предмета в список "кандидатов в фильтры" с весами.
 export function collectFilters(item, build, pct, hasStat) {
   const out = [];
-  let ele = 0, chaos = 0; const resTexts = [];
+  let ele = 0, chaos = 0, eleLow = 0, chaosLow = 0; const resTexts = [];
   for (const m of item.mods) {
     if (!m.ids.length || m.inProps) continue;
     const en = m.enText.replace(/\s*\(Local\)\s*$/i, '');
     if (m.source !== 'implicit' && m.value !== null) {
-      if (RES_RE.fire.test(en) || RES_RE.cold.test(en) || RES_RE.lightning.test(en)) { ele += m.value; resTexts.push(m.text); continue; }
-      if (RES_RE.all.test(en)) { ele += m.value * 3; resTexts.push(m.text); continue; }
-      if (RES_RE.chaos.test(en)) { chaos += m.value; resTexts.push(m.text); continue; }
+      // нижняя граница суммы сопротивлений: у каждой строки свой тир, без тира берём общий процент
+      const low = m.value * Math.max(pct, m.floorPct || 0) / 100;
+      if (RES_RE.fire.test(en) || RES_RE.cold.test(en) || RES_RE.lightning.test(en)) { ele += m.value; eleLow += low; resTexts.push(m.text); continue; }
+      if (RES_RE.all.test(en)) { ele += m.value * 3; eleLow += low * 3; resTexts.push(m.text); continue; }
+      if (RES_RE.chaos.test(en)) { chaos += m.value; chaosLow += low; resTexts.push(m.text); continue; }
       const h = en.match(RES_RE.hybrid);
-      if (h) { for (const part of [h[1], h[2]]) { if (part.toLowerCase() === 'chaos') chaos += m.value; else ele += m.value; } resTexts.push(m.text); continue; }
+      if (h) { for (const part of [h[1], h[2]]) { if (part.toLowerCase() === 'chaos') { chaos += m.value; chaosLow += low; } else { ele += m.value; eleLow += low; } } resTexts.push(m.text); continue; }
     }
-    const weight = m.must ? MUST_WEIGHT : modWeight(en, build) * (m.source === 'implicit' ? 0.5 : 1);
+    const weight = m.must ? MUST_WEIGHT : Math.round(modWeight(en, build) * (m.source === 'implicit' ? 0.5 : 1) * tierFactor(m) * 100) / 100;
     // Два мода с одним и тем же статом (префикс и крафт, например) трейд складывает: и мы ищем по сумме.
     const twin = m.value !== null ? out.find((f) => f.source === m.source && f.value !== null && !f.fixed === !m.fixed && f.ids.join() === m.ids.join()) : null;
-    if (twin) { twin.value += m.value; twin.text += ` + ${m.text}`; twin.weight = Math.max(twin.weight, weight); continue; }
-    out.push({ ids: m.ids, value: m.value, negated: m.negated, weight, text: m.text, source: m.source, fixed: m.fixed, must: !!m.must });
+    if (twin) {
+      const lowSum = twin.value * Math.max(pct, twin.floorPct || 0) + m.value * Math.max(pct, m.floorPct || 0);
+      twin.value += m.value; twin.text += ` + ${m.text}`; twin.weight = Math.max(twin.weight, weight);
+      twin.floorPct = twin.value ? lowSum / twin.value : twin.floorPct;
+      continue;
+    }
+    out.push({ ids: m.ids, value: m.value, negated: m.negated, weight, text: m.text, source: m.source, fixed: m.fixed, must: !!m.must, floorPct: m.floorPct, tier: m.tier, tiers: m.tiers });
   }
   if (ele > 0) {
     const id = 'pseudo.pseudo_total_elemental_resistance';
-    if (hasStat(id)) out.push({ ids: [id], value: ele, weight: Math.round(Math.min(7.5, 3 + ele / 22) * 100) / 100, text: `+${ele}% total Elemental Resistance`, source: 'pseudo', pseudo: 'ele' });
+    if (hasStat(id)) out.push({ ids: [id], value: ele, weight: Math.round(Math.min(7.5, 3 + ele / 22) * 100) / 100, text: `+${ele}% total Elemental Resistance`, source: 'pseudo', pseudo: 'ele', floorPct: 100 * eleLow / ele });
   }
   if (chaos > 0) {
     const id = 'pseudo.pseudo_total_chaos_resistance';
-    if (hasStat(id)) out.push({ ids: [id], value: chaos, weight: Math.round(Math.min(7, 3.5 + chaos / 12) * 100) / 100, text: `+${chaos}% total Chaos Resistance`, source: 'pseudo', pseudo: 'chaos' });
+    if (hasStat(id)) out.push({ ids: [id], value: chaos, weight: Math.round(Math.min(7, 3.5 + chaos / 12) * 100) / 100, text: `+${chaos}% total Chaos Resistance`, source: 'pseudo', pseudo: 'chaos', floorPct: 100 * chaosLow / chaos });
   }
   out.sort((a, b) => b.weight - a.weight);
   return out.filter((f) => f.weight >= MIN_WEIGHT).slice(0, MAX_FILTERS);
@@ -72,7 +89,9 @@ export function collectFilters(item, build, pct, hasStat) {
 function statGroups(required, optional, optionalMin, pct) {
   const groups = [];
   const and = { type: 'and', filters: [] };
-  const pctOf = (f) => (f.fixed ? 100 : pct); // у готового стата значение уже нижняя граница
+  // у готового стата значение уже нижняя граница; у мода с известным тиром граница — низ этого тира,
+  // то есть ищем "такой же тир или лучше", а не "на пятую часть хуже"
+  const pctOf = (f) => (f.fixed ? 100 : Math.min(100, Math.max(pct, f.floorPct || 0)));
   for (const f of required) {
     if (f.ids.length === 1) and.filters.push(statFilter(f.ids[0], f.value, pctOf(f), f.negated));
     else groups.push({ type: 'count', value: { min: 1 }, filters: f.ids.map((id) => statFilter(id, f.value, pctOf(f), f.negated)) });

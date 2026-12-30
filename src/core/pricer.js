@@ -1,8 +1,12 @@
 // Оценка одного предмета: экономика poe.ninja, затем трейд с постепенным ослаблением запроса.
-import { parseItem, buildProfile } from './itemModel.js';
+import { parseItem, buildProfile, applyBoundRunes } from './itemModel.js';
 import { planRare, planUnique, queryCost, BUDGET } from './queryBuilder.js';
 import { toPrimary } from './economy.js';
 import { TradeError } from './tradeApi.js';
+import poe2Tiers from '../data/poe2-tiers.js';
+import { TierStore } from './tiers.js';
+
+const BUNDLED_TIERS = { poe2: poe2Tiers }; // запасные таблицы тиров, свежие скрипт подтягивает сам
 
 function hash(str) {
   let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
@@ -45,6 +49,7 @@ function summarize(listings, rates) {
 export class Pricer {
   constructor(game, env, trade, economy, getSettings) {
     this.game = game; this.env = env; this.trade = trade; this.economy = economy; this.getSettings = getSettings;
+    this.tiers = new TierStore(game, env, BUNDLED_TIERS[game.id] || null);
   }
 
   async context(raw, ctx) {
@@ -54,7 +59,7 @@ export class Pricer {
     const { league, substituted } = await this.economy.resolveLeague(charLeague, settings);
     const [dataTables, enTables] = await Promise.all([this.trade.tables(dataLang), this.trade.tables('en')]);
     const types = await this.trade.typeSet(dataLang).catch(() => null);
-    const tables = { dataIndex: dataTables.index, enIndex: enTables.index, categories: dataTables.categories, types };
+    const tables = { dataIndex: dataTables.index, enIndex: enTables.index, categories: dataTables.categories, types, tiers: this.tiers.get() };
     let tradeLang = settings.tradeLang;
     // по умолчанию ссылка ведёт ровно на тот поиск, которым нашлась цена: на языке данных предмета
     if (tradeLang === 'auto') tradeLang = dataLang;
@@ -69,7 +74,7 @@ export class Pricer {
   cacheKey(item, c) {
     const s = c.settings;
     const sig = {
-      v: 7, g: this.game.id, l: c.league, tl: c.tradeLang, st: s.status, p: s.minRollPct, ms: s.maxSteps, ru: s.refineUniques,
+      v: 8, g: this.game.id, l: c.league, tl: c.tradeLang, st: s.status, p: s.minRollPct, ms: s.maxSteps, ru: s.refineUniques,
       k: item.kind, r: item.rarity, n: item.rarity === 'unique' ? item.name : '', b: item.baseType, c: item.category,
       pr: [item.props.armour, item.props.evasion, item.props.es, item.props.block, Math.round(item.props.dps || 0), Math.round(item.props.pdps || 0), item.props.spirit],
       m: item.mods.map((m) => `${m.ids[0] || m.text}:${m.values.join('/')}`).sort(),
@@ -110,6 +115,19 @@ export class Pricer {
     }
     base.augments = augments;
 
+    // Руна, которой в обменнике не бывает, намертво сидит в вещи (руны наследия): её моды обязаны быть в запросе.
+    // Проверяем только когда список рун poe.ninja действительно пришёл, иначе обязательным стало бы всё подряд.
+    if (ex?.loaded?.has('Runes') && item.rarity !== 'unique' && item.runes?.length) {
+      const names = new Map();
+      for (const r of item.runes) {
+        const en = await this.enName(r.name, c.dataLang);
+        // название не перевелось на английский: сверять его с экономикой нельзя
+        names.set(r, c.dataLang === 'en' || en !== r.name ? en : '');
+      }
+      const added = applyBoundRunes(item, (r) => r.hint || (!!names.get(r) && !ex.knows(names.get(r))), c.tables);
+      if (added) base.boundRunes = item.runes.filter((r) => r.hint || (!!names.get(r) && !ex.knows(names.get(r)))).map((r) => r.name);
+    }
+
     const hasStat = (id) => c.tables.enIndex.byId.has(id);
     let ninja = null;
     if (item.rarity === 'unique') {
@@ -141,7 +159,7 @@ export class Pricer {
     };
     let tier = this.trade.tier();
     let plan = makePlan(tier);
-    base.mods = [...plan.filters.map((f) => ({ text: f.text, weight: f.weight })), ...(plan.prop ? [plan.prop] : [])].sort((a, b) => b.weight - a.weight);
+    base.mods = [...plan.filters.map((f) => ({ text: f.tier ? `${f.text} (T${f.tier})` : f.text, weight: f.weight })), ...(plan.prop ? [plan.prop] : [])].sort((a, b) => b.weight - a.weight);
 
     const preliminary = ninja ? { ...base, status: plan.steps.length ? 'pending' : 'done', source: 'ninja', value: ninja.value } : null;
     if (preliminary) {

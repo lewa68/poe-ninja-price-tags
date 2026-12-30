@@ -59,7 +59,9 @@ export class RateLimiter {
         const w = this.waitMs(now);
         if (w <= 0) break;
         if (this.onWait) this.onWait(w, this.blockedUntil > now ? 'blocked' : 'limit');
-        await this.env.sleep(Math.min(w, 5000));
+        // Во вкладке, ушедшей в фон, браузер будит цепочки таймеров раз в минуту. Короткие "проверочные" сны
+        // как раз такая цепочка, поэтому в фоне ждём весь срок одним таймером.
+        await this.env.sleep(Math.min(w, this.env.hidden?.() ? 120000 : 5000));
       }
       this.hits.push(this.env.now());
       this.save();

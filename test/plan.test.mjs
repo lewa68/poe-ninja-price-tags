@@ -13,13 +13,14 @@ const ch = JSON.parse(fs.readFileSync(process.env.HOME + '/Downloads/char_Resurr
 const ctx = { defensiveStats: ch.defensiveStats, skills: ch.skills.filter(s => s.dps?.length).map(s => ({ name: s.dps[0].name, dps: s.dps[0].dps, damageTypes: s.dps[0].damageTypes, tags: s.allGems[0]?.itemData?.properties?.[0]?.name })) };
 const build = buildProfile(ctx);
 console.log('build', { ...build, tags: [...build.tags] });
-const tables = { dataIndex: idx, enIndex: idx, categories };
+const tiers = (await import('../src/data/poe2-tiers.js')).default;
+const tables = { dataIndex: idx, enIndex: idx, categories, tiers };
 for (const it of [...ch.items, ...ch.flasks.slice(0, 2), ...ch.jewels]) {
   const item = parseItem(it.itemData, GAMES.poe2, tables);
   if (item.kind === 'currency') continue;
   const plan = item.rarity === 'unique' ? planUnique(item, build, DEFAULTS, (id) => idx.byId.has(id), null) : planRare(item, build, DEFAULTS, (id) => idx.byId.has(id));
   console.log(`\n== ${item.inventoryId} | ${item.name} ${item.typeLine} | ${item.rarity} ${item.kind} ${item.category} | props ${JSON.stringify(item.props)}`);
-  for (const f of plan.filters) console.log(`   w=${f.weight} ${f.text} -> ${f.ids.join(',')} v=${f.value}`);
+  for (const f of plan.filters) console.log(`   w=${f.weight} ${f.text} -> ${f.ids.join(',')} v=${f.value}${f.tier ? ` T${f.tier}/${f.tiers}` : ''}${f.floorPct ? ` floor ${Math.round(f.floorPct)}%` : ''}`);
   console.log('   skipped:', item.mods.filter(m => !m.ids.length || m.inProps).map(m => (m.inProps ? '[props] ' : '[nomatch] ') + m.text).join(' ; '));
   if (['Ring2', 'BodyArmour'].includes(item.inventoryId)) for (const s of plan.steps) console.log('   STEP', s.used + '/' + s.total, JSON.stringify(s.query));
   else console.log('   steps:', plan.steps.map(s => s.used + '/' + s.total).join(' -> '));

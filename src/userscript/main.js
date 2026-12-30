@@ -29,6 +29,7 @@ if (!pageWindow.__pnpUserscript) {
     storage: dataStore,
     now: () => Date.now(),
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    hidden: () => document.hidden,
   };
   const service = new PriceService({ env, getSettings: () => settings, ready });
 

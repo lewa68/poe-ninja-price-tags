@@ -50,3 +50,23 @@ test('лук с руной наследия: руна в каждом запро
   assert.match(pure({ pdps: 400, edps: 20, dps: 420 }), /^Physical DPS 400/);
   assert.match(pure({ pdps: 0, edps: 350, dps: 350 }), /^Elemental DPS 350/);
 });
+
+test('тиры: порог ставится по нижней границе тира, а не по общему проценту', { skip: !have || !fs.existsSync(process.env.HOME + '/Downloads/char_ResurrectGodAura.json') }, async () => {
+  const tiers = (await import('../src/data/poe2-tiers.js')).default;
+  const stats = JSON.parse(fs.readFileSync(STATS, 'utf8')).result;
+  const idx = new StatIndex(stats);
+  const ch = JSON.parse(fs.readFileSync(process.env.HOME + '/Downloads/char_ResurrectGodAura.json', 'utf8'));
+  const raw = ch.items.map((i) => i.itemData).find((d) => d.inventoryId === 'Ring2');
+  const item = parseItem(raw, GAMES.poe2, { dataIndex: idx, enIndex: idx, categories: new Map(), tiers });
+  const cold = item.mods.find((m) => /Cold damage to Attacks/.test(m.text));
+  assert.equal(cold.tier, 1); // старший тир серии
+  assert.ok(cold.floorPct > 90 && cold.floorPct <= 100);
+  const build = buildProfile({ defensiveStats: {}, skills: [] });
+  const plan = planRare(item, build, { ...DEFAULTS, minRollPct: 80 }, (id) => idx.byId.has(id), 'auth', () => true);
+  const f = plan.steps[0].query.stats[0].filters.find((x) => x.id === 'explicit.stat_4067062424');
+  assert.ok(f.value.min >= 26, `порог по тиру (${f.value.min}) выше, чем 80% от 28`);
+  // без таблицы тиров остаётся общий процент
+  const plain = parseItem(raw, GAMES.poe2, { dataIndex: idx, enIndex: idx, categories: new Map() });
+  const plan2 = planRare(plain, build, { ...DEFAULTS, minRollPct: 80 }, (id) => idx.byId.has(id), 'auth', () => true);
+  assert.equal(plan2.steps[0].query.stats[0].filters.find((x) => x.id === 'explicit.stat_4067062424').value.min, 22);
+});
