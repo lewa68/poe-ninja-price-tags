@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>poe.ninja Price Tags</title>
+<link rel="stylesheet" href="ui.css">
+</head>
+<body class="setup">
+<main>
+  <header>
+    <h1 data-i="su_title"></h1>
+    <p class="lead" data-i="su_lead"></p>
+  </header>
+
+  <section class="step" id="step1">
+    <div class="step-n">1</div>
+    <div class="step-b">
+      <h3 data-i="su_s1"></h3>
+      <p class="hint" data-i="su_s1_h"></p>
+      <div class="btns"><button id="pick" type="button" class="primary" data-i="su_pick"></button><button id="where" type="button" data-i="su_where"></button></div>
+      <p class="step-ok" id="ok1"></p>
+    </div>
+  </section>
+
+  <section class="step" id="step2">
+    <div class="step-n">2</div>
+    <div class="step-b">
+      <h3 data-i="su_s2"></h3>
+      <p class="hint" data-i="su_s2_h"></p>
+      <div class="mock" aria-hidden="true"><span data-i="su_m1"></span><span class="pick" data-i="su_m2"></span><span data-i="su_m3"></span></div>
+      <div class="btns"><button id="allow" type="button" class="primary" data-i="su_allow"></button></div>
+      <p class="step-ok" id="ok2"></p>
+    </div>
+  </section>
+
+  <p class="done" id="done" hidden></p>
+  <p class="hint" id="upd"></p>
+  <p class="upd-state pnp-warn" id="err"></p>
+</main>
+<script src="setup.js" type="module"></script>
+</body>
+</html>

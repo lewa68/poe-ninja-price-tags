@@ -252,7 +252,7 @@
       panel.innerHTML = '<div class="pnp-p-head"><span class="pnp-p-title"></span><button class="pnp-p-min" type="button"></button></div><div class="pnp-p-body"><div class="pnp-p-total"></div><div class="pnp-p-sub"></div><div class="pnp-p-status"></div><div class="pnp-p-league"></div><div class="pnp-p-note"></div><button type="button" class="pnp-p-login" data-a="login"></button><button type="button" class="pnp-p-login pnp-p-upd"></button><div class="pnp-p-btns"><button type="button" data-a="pause"></button><button type="button" data-a="recalc"></button><button type="button" data-a="options"></button></div></div>';
       panel.querySelector('.pnp-p-min').addEventListener('click', () => { collapsed = !collapsed; scheduleRender(); });
       panel.querySelector('.pnp-p-login').addEventListener('click', () => chrome.runtime.sendMessage({ type: 'openTrade', game }));
-      panel.querySelector('.pnp-p-upd').addEventListener('click', () => chrome.runtime.sendMessage({ type: 'openOptions' }));
+      panel.querySelector('.pnp-p-upd').addEventListener('click', () => chrome.runtime.sendMessage({ type: status.upd?.setup ? 'openOptions' : 'openSetup' }));
       panel.querySelector('.pnp-p-btns').addEventListener('click', (ev) => {
         const a = ev.target?.dataset?.a;
         if (a === 'pause') post({ type: 'pause', value: !status.paused });

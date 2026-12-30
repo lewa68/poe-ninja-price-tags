@@ -34,3 +34,22 @@ h1 small { font-size: 12px; color: #7d8794; font-weight: 400; margin-left: 6px; 
 #updAct:hover { background: #4a3c17; }
 [hidden] { display: none !important; }
 .upd-note { display: block; width: 100%; margin: 0 0 10px; background: #3a2f12; border-color: #7a6226; color: #f3d98b; font-size: 12.5px; }
+/* настройка автообновления */
+body.setup main { max-width: 620px; padding-top: 48px; }
+body.setup h1 { font-size: 24px; margin-bottom: 8px; }
+.step { display: flex; gap: 16px; align-items: flex-start; }
+.step-n { flex: 0 0 34px; height: 34px; border-radius: 50%; background: #3a2f12; border: 1px solid #7a6226; color: #f3d98b; font-weight: 700; font-size: 16px; display: flex; align-items: center; justify-content: center; }
+.step-b { flex: 1 1 auto; min-width: 0; }
+.step h3 { margin: 4px 0 6px; font-size: 16px; color: #fff; font-weight: 600; }
+.step.is-done .step-n { background: #16301f; border-color: #2f6b45; color: #8fd19e; }
+.step.is-off { opacity: 0.45; }
+.step-ok { color: #8fd19e; margin: 10px 0 0; min-height: 0; }
+.step-ok:empty { display: none; }
+button.primary { background: #3a2f12; border-color: #7a6226; color: #f3d98b; font-weight: 600; padding: 9px 18px; }
+button.primary:hover { background: #4a3c17; }
+button:disabled { opacity: 0.5; cursor: default; }
+.mock { display: inline-flex; flex-direction: column; gap: 6px; background: #f1f3f7; border-radius: 8px; padding: 10px; margin: 4px 0 2px; }
+.mock span { background: #d3e3fd; color: #1f2a44; border-radius: 16px; padding: 5px 22px; font-size: 12.5px; text-align: center; }
+.mock span.pick { outline: 3px solid #e0b65c; outline-offset: 1px; font-weight: 700; }
+.step.is-done .mock, #step2.is-done .hint { display: none; }
+.done { color: #8fd19e; font-size: 16px; margin: 20px 0 0; }

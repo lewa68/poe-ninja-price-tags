@@ -1,7 +1,7 @@
 // Раздел "Обновления" в настройках: привязка папки расширения и ручной запуск.
 import { loadSettings } from '../core/settings.js';
 import { S, lang } from './strings.js';
-import { loadDir, saveDir, forgetDir, dirPermission, isOwnFolder } from '../core/updater.js';
+import { loadDir, forgetDir, dirPermission } from '../core/updater.js';
 
 const $ = (id) => document.getElementById(id);
 let settings = await loadSettings();
@@ -51,40 +51,17 @@ async function check() {
   $('updCheck').disabled = true;
   try { upd = (await chrome.runtime.sendMessage({ type: 'updCheck' }))?.upd || upd; } catch { /* перезапуск после установки */ }
   $('updCheck').disabled = false;
-  if (sessionStorage.getItem('pnp-linked')) { sessionStorage.removeItem('pnp-linked'); note = L.upd_pick_ok; }
-await refresh();
+  await refresh();
 if (location.hash === '#update' || ['need-folder', 'need-permission'].includes(upd.state)) document.getElementById('update').scrollIntoView();
 }
 
 $('updAct').addEventListener('click', async () => {
-  const a = action();
-  note = '';
-  try {
-    if (a === 'pick') {
-      if (!window.showDirectoryPicker) { note = L.upd_unsupported; render(); return; }
-      const picked = await window.showDirectoryPicker({ id: 'pnp-ext', mode: 'readwrite' });
-      const loaded = await (await fetch(chrome.runtime.getURL('manifest.json'), { cache: 'no-store' })).text();
-      if (!(await isOwnFolder(picked, loaded))) { note = L.upd_pick_bad; render(); return; }
-      await saveDir(picked);
-      // Перезагрузка страницы отпускает папку. Тогда следующий запрос браузер покажет с вариантом
-      // "Разрешать при каждом посещении", а с ним запись остаётся доступной и после перезапусков.
-      sessionStorage.setItem('pnp-linked', '1');
-      location.reload();
-      return;
-    } else if (a === 'allow') {
-      const p = await dir.requestPermission({ mode: 'readwrite' });
-      if (p !== 'granted') { note = L.upd_denied; await refresh(); return; }
-    }
-  } catch (e) {
-    if (e?.name !== 'AbortError') note = String(e?.message || e);
-    await refresh(); return;
-  }
-  await check();
+  if (action() === 'install') { await check(); return; }
+  chrome.runtime.sendMessage({ type: 'openSetup' });
 });
 $('updCheck').addEventListener('click', check);
-$('updForget').addEventListener('click', async () => { await forgetDir(); note = ''; await refresh(); });
+$('updForget').addEventListener('click', async () => { await forgetDir(); await chrome.storage.local.remove('updSetup'); note = ''; await refresh(); });
 document.addEventListener('pnp-settings', (e) => { settings = e.detail; render(); });
-chrome.storage.onChanged.addListener((c, area) => { if (area === 'local' && c.upd) { upd = c.upd.newValue || {}; render(); } });
-if (sessionStorage.getItem('pnp-linked')) { sessionStorage.removeItem('pnp-linked'); note = L.upd_pick_ok; }
+chrome.storage.onChanged.addListener((c, area) => { if (area === 'local' && c.upd) { upd = c.upd.newValue || {}; render(); } if (area === 'local' && c.updSetup) refresh(); });
 await refresh();
 if (location.hash === '#update' || ['need-folder', 'need-permission'].includes(upd.state)) document.getElementById('update').scrollIntoView();

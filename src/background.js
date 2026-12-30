@@ -76,7 +76,7 @@ async function setUpd(patch) {
 function checkUpdate(force = false) {
   if (updating) return updating;
   updating = (async () => {
-    await Promise.all([settingsReady, updReady]);
+    await Promise.all([settingsReady, updReady, setupReady]);
     const cur = chrome.runtime.getManifest();
     // не чаще раза в час, если только сама версия не сменилась с прошлой проверки
     if (!force && upd.current === cur.version && upd.checkedAt && Date.now() - upd.checkedAt < 60 * 60 * 1000) return upd;
@@ -93,6 +93,8 @@ function checkUpdate(force = false) {
       await setUpd({ ...base, state: 'installing' });
       await installRelease(rel, dir, cur);
       await setUpd({ ...base, state: 'installed', installedAt: Date.now() });
+      // перезапуск закроет страницу настройки, если она открыта: после него покажем её снова, уже с итогом
+      try { if ((await chrome.tabs.query({ url: SETUP_URL })).length) await chrome.storage.local.set({ updReopenSetup: true }); } catch { /* вкладок нет */ }
       chrome.runtime.reload();
       return upd;
     } catch (e) {
@@ -101,6 +103,46 @@ function checkUpdate(force = false) {
   })().finally(() => { updating = null; });
   return updating;
 }
+// Настройка самообновления: asked = пользователь дал постоянное разрешение на запись в папку.
+let updSetup = {};
+const SETUP_URL = chrome.runtime.getURL('src/ui/setup.html');
+const setupReady = chrome.storage.local.get('updSetup').then(async (r) => {
+  updSetup = r.updSetup || {};
+  if (!updSetup.asked) return;
+  // Постоянное разрешение видно и без открытых страниц расширения. Если его нет, значит в прошлый раз
+  // было выбрано разовое: честно показываем, что настройка не доведена.
+  const dir = await loadDir();
+  if (!dir || await dirPermission(dir) !== 'granted') { updSetup = { ...updSetup, asked: false }; await chrome.storage.local.set({ updSetup }); }
+}).catch(() => {});
+chrome.storage.onChanged.addListener((c, area) => { if (area === 'local' && c.updSetup) { updSetup = c.updSetup.newValue || {}; broadcast(status()); } });
+function openSetup() {
+  chrome.tabs.query({ url: SETUP_URL }).then((tabs) => (tabs[0] ? chrome.tabs.update(tabs[0].id, { active: true }) : chrome.tabs.create({ url: SETUP_URL }))).catch(() => chrome.tabs.create({ url: SETUP_URL }));
+}
+// Постоянное разрешение браузер предлагает только для папки, которую расширение "отпустило":
+// пока открыта хоть одна его вкладка, разовое разрешение считается действующим (переход на другую страницу
+// в той же вкладке не помогает, проверено). Поэтому между двумя шагами настройки вкладки расширения
+// закрываются, а страница настройки через полторы секунды открывается заново на том же месте.
+async function setupBounce(tabId) {
+  try {
+    const own = (await chrome.tabs.query({})).filter((t) => (t.url || '').startsWith(chrome.runtime.getURL('')));
+    const cur = own.find((t) => t.id === tabId) || own[0];
+    // заглушка на месте вкладки настройки: окно не закроется, даже если вкладка в нём единственная
+    const stub = await chrome.tabs.create({ url: 'about:blank', active: true, ...(cur ? { windowId: cur.windowId, index: cur.index } : {}) });
+    if (own.length) await chrome.tabs.remove(own.map((t) => t.id));
+    await new Promise((r) => setTimeout(r, 1500));
+    await chrome.tabs.update(stub.id, { url: SETUP_URL, active: true });
+  } catch { openSetup(); }
+}
+// после установки один раз сами открываем страницу настройки, чтобы её не пришлось искать
+chrome.runtime.onInstalled.addListener(async () => {
+  await setupReady;
+  const { updSetupShown, updReopenSetup } = await chrome.storage.local.get(['updSetupShown', 'updReopenSetup']);
+  if (updReopenSetup) { await chrome.storage.local.remove('updReopenSetup'); openSetup(); return; }
+  if (updSetup.asked || updSetupShown) return;
+  await chrome.storage.local.set({ updSetupShown: true });
+  openSetup();
+});
+
 checkUpdate();
 chrome.alarms.create('pnp-update-check', { periodInMinutes: 180 });
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'pnp-update-check') checkUpdate(); });
@@ -138,7 +180,7 @@ let seq = 0; let running = null; let paused = false; let haltedUntil = 0; let ha
 function broadcast(msg) { for (const p of ports) { try { p.postMessage(msg); } catch { /* вкладка закрылась */ } } }
 function send(port, msg) { try { port.postMessage(msg); } catch { /* вкладка закрылась */ } }
 function tradeAuth() { const o = {}; for (const [id, e] of engines) o[id] = e.trade.tier() === 'auth' ? (e.trade.loggedIn === true ? 'yes' : 'unknown') : (settings.useSession ? 'no' : 'off'); return o; }
-function status() { return { type: 'status', queued: tasks.size + (running ? 1 : 0), paused, haltedUntil, haltReason, tradeAuth: tradeAuth(), upd: { state: upd.state, latest: upd.latest } }; }
+function status() { return { type: 'status', queued: tasks.size + (running ? 1 : 0), paused, haltedUntil, haltReason, tradeAuth: tradeAuth(), upd: { state: upd.state, latest: upd.latest, setup: !!updSetup.asked } }; }
 
 function notify(task, patch) {
   for (const [port, uids] of task.subs) for (const uid of uids) send(port, { type: 'update', uid, result: { ...patch, uid } });
@@ -237,11 +279,13 @@ chrome.runtime.onConnect.addListener((port) => {
   settingsReady.then(() => send(port, { ...status(), type: 'hello', settings }));
 });
 
-chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg?.type === 'clearCache') { clearPriceCache().then((n) => reply({ ok: true, removed: n })); return true; }
   if (msg?.type === 'clearAll') { clearAllData().then((n) => reply({ ok: true, removed: n })); return true; }
   if (msg?.type === 'openTrade') { const g = GAMES[msg.game] || GAMES.poe2; chrome.tabs.create({ url: `${g.trade.origin}/trade` }); reply({ ok: true }); return false; }
   if (msg?.type === 'updCheck') { checkUpdate(true).then((u) => reply({ ok: true, upd: u })); return true; }
+  if (msg?.type === 'openSetup') { openSetup(); reply({ ok: true }); return false; }
+  if (msg?.type === 'setupBounce') { setupBounce(sender?.tab?.id); reply({ ok: true }); return false; }
   if (msg?.type === 'updState') { updReady.then(() => reply({ ok: true, upd, version: chrome.runtime.getManifest().version })); return true; }
   if (msg?.type === 'openOptions') { chrome.runtime.openOptionsPage(); reply({ ok: true }); return false; }
   if (msg?.type === 'getStatus') { reply({ ...status(), ports: ports.size }); return false; }
