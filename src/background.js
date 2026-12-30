@@ -44,6 +44,14 @@ async function reloadIfUpdatedOnDisk() {
   } catch { /* не вышло прочитать — работаем как есть */ }
 }
 reloadIfUpdatedOnDisk();
+// проверяем диск и по таймеру, чтобы обновление подхватывалось без открытых страниц
+chrome.alarms.create('pnp-disk-check', { periodInMinutes: 30 });
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'pnp-disk-check') reloadIfUpdatedOnDisk(); });
+// после обновления открытые вкладки poe.ninja остаются со старым скриптом: перезагружаем их
+chrome.runtime.onInstalled.addListener(async (d) => {
+  if (d.reason !== 'update') return;
+  try { for (const t of await chrome.tabs.query({ url: 'https://poe.ninja/*' })) if (/\/(poe2|poe1)\/builds\//.test(t.url || '')) chrome.tabs.reload(t.id); } catch { /* вкладок нет */ }
+});
 
 chrome.runtime.onInstalled.addListener(installHeaderRules);
 chrome.runtime.onStartup.addListener(installHeaderRules);

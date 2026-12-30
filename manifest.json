@@ -2,11 +2,11 @@
   "manifest_version": 3,
   "name": "poe.ninja Price Tags",
   "short_name": "Ninja Prices",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Цены на предметы прямо на страницах билдов poe.ninja (PoE 2): трейд + экономика poe.ninja. Price tags for items on poe.ninja build pages.",
   "minimum_chrome_version": "111",
   "icons": { "16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
-  "permissions": ["storage", "unlimitedStorage", "declarativeNetRequestWithHostAccess"],
+  "permissions": ["storage", "unlimitedStorage", "declarativeNetRequestWithHostAccess", "alarms"],
   "host_permissions": [
     "https://poe.ninja/*",
     "https://pathofexile2.com/*",
