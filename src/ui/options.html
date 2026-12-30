@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>poe.ninja Price Tags</title>
+<link rel="stylesheet" href="ui.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1>poe.ninja Price Tags</h1>
+    <p class="lead" data-i="lead"></p>
+  </header>
+
+  <section>
+    <h2 data-i="s_general"></h2>
+    <label class="row check"><input type="checkbox" id="enabled"><span data-i="enabled"></span></label>
+    <label class="row"><span data-i="uiLang"></span>
+      <select id="uiLang"><option value="auto" data-i="auto_site"></option><option value="ru">Русский</option><option value="en">English</option></select></label>
+    <label class="row"><span data-i="tradeLang"></span>
+      <select id="tradeLang"><option value="auto" data-i="auto_ui"></option><option value="ru">Русский (pathofexile2.com/ru)</option><option value="en">English</option></select></label>
+    <label class="row"><span data-i="displayCurrency"></span>
+      <select id="displayCurrency"><option value="auto" data-i="cur_auto"></option><option value="divine">Divine</option><option value="chaos">Chaos</option><option value="exalted">Exalted</option></select></label>
+    <label class="row check"><input type="checkbox" id="showPanel"><span data-i="showPanel"></span></label>
+  </section>
+
+  <section>
+    <h2 data-i="s_pricing"></h2>
+    <label class="row"><span><span data-i="minRollPct"></span> <b id="minRollPctVal"></b></span>
+      <input type="range" id="minRollPct" min="50" max="100" step="5"></label>
+    <p class="hint" data-i="minRollPct_h"></p>
+    <label class="row"><span data-i="status"></span>
+      <select id="status"><option value="securable" data-i="st_securable"></option><option value="available" data-i="st_available"></option><option value="online" data-i="st_online"></option><option value="any" data-i="st_any"></option></select></label>
+    <label class="row"><span data-i="maxSteps"></span>
+      <select id="maxSteps"><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label>
+    <p class="hint" data-i="maxSteps_h"></p>
+    <label class="row check"><input type="checkbox" id="refineUniques"><span data-i="refineUniques"></span></label>
+    <p class="hint" data-i="refineUniques_h"></p>
+    <label class="row check"><input type="checkbox" id="priceFlasks"><span data-i="priceFlasks"></span></label>
+    <label class="row check"><input type="checkbox" id="priceGems"><span data-i="priceGems"></span></label>
+    <label class="row check"><input type="checkbox" id="showAugments"><span data-i="showAugments"></span></label>
+  </section>
+
+  <section>
+    <h2 data-i="s_league"></h2>
+    <label class="row"><span data-i="leagueMode"></span>
+      <select id="leagueMode"><option value="auto" data-i="lg_auto"></option><option value="manual" data-i="lg_manual"></option></select></label>
+    <label class="row"><span data-i="leagueManual"></span><input type="text" id="leagueManual" placeholder="Standard"></label>
+    <p class="hint" data-i="league_h"></p>
+  </section>
+
+  <section>
+    <h2 data-i="s_limits"></h2>
+    <label class="row"><span data-i="limitUsage"></span>
+      <select id="limitUsage"><option value="0.4" data-i="lu_low"></option><option value="0.7" data-i="lu_mid"></option><option value="0.9" data-i="lu_high"></option></select></label>
+    <p class="hint" data-i="limitUsage_h"></p>
+    <label class="row check"><input type="checkbox" id="useSession"><span data-i="useSession"></span></label>
+    <p class="hint" data-i="useSession_h"></p>
+    <label class="row"><span data-i="cacheHours"></span>
+      <select id="cacheHours"><option value="1">1</option><option value="3">3</option><option value="6">6</option><option value="12">12</option><option value="24">24</option></select></label>
+    <div class="btns"><button id="clearCache" type="button" data-i="clearCache"></button><button id="clearAll" type="button" data-i="clearAll"></button><span id="msg"></span></div>
+  </section>
+</main>
+<script src="options.js" type="module"></script>
+</body>
+</html>

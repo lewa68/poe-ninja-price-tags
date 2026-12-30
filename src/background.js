@@ -1,0 +1,180 @@
+// Фоновый скрипт: принимает предметы со страницы, оценивает, отдаёт результат обратно.
+import { GAMES } from './core/games.js';
+import { DEFAULTS, loadSettings } from './core/settings.js';
+import { TradeApi, TradeError } from './core/tradeApi.js';
+import { Economy } from './core/economy.js';
+import { Pricer } from './core/pricer.js';
+
+let settings = { ...DEFAULTS };
+const settingsReady = loadSettings().then((s) => { settings = s; });
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'sync' && changes.settings) settings = { ...DEFAULTS, ...(changes.settings.newValue || {}) };
+});
+
+const env = {
+  fetch: (url, init) => fetch(url, init),
+  storage: {
+    get: async (k) => (await chrome.storage.local.get(k))[k],
+    set: async (k, v) => chrome.storage.local.set({ [k]: v }),
+    remove: async (k) => chrome.storage.local.remove(k),
+  },
+  now: () => Date.now(),
+  sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+};
+
+// Запросы к трейду уходят без заголовка Origin, как обычный переход по адресу:
+// сайт отвечает на них так же, как на собственные.
+async function installHeaderRules() {
+  try {
+    const rules = Object.values(GAMES).map((g, i) => ({
+      id: 100 + i, priority: 1,
+      action: { type: 'modifyHeaders', requestHeaders: [{ header: 'origin', operation: 'remove' }] },
+      condition: { urlFilter: `|${g.trade.origin}${g.trade.apiPath}/`, initiatorDomains: [chrome.runtime.id], resourceTypes: ['xmlhttprequest'] },
+    }));
+    await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: rules.map((r) => r.id), addRules: rules });
+  } catch (e) { console.warn('[pnp] header rules', e); }
+}
+// Расширение стоит из папки. Если файлы на диске обновились (например, после git pull),
+// версия в манифесте на диске разойдётся с загруженной, и расширение перезапустит само себя.
+async function reloadIfUpdatedOnDisk() {
+  try {
+    const res = await fetch(chrome.runtime.getURL('manifest.json'), { cache: 'no-store' });
+    const disk = (await res.json()).version;
+    if (disk && disk !== chrome.runtime.getManifest().version) chrome.runtime.reload();
+  } catch { /* не вышло прочитать — работаем как есть */ }
+}
+reloadIfUpdatedOnDisk();
+
+chrome.runtime.onInstalled.addListener(installHeaderRules);
+chrome.runtime.onStartup.addListener(installHeaderRules);
+
+const engines = new Map();
+function engine(gameId) {
+  if (engines.has(gameId)) return engines.get(gameId);
+  const game = GAMES[gameId];
+  if (!game || !game.enabled) return null;
+  const trade = new TradeApi(game, env, () => settings);
+  const economy = new Economy(game, env);
+  const pricer = new Pricer(game, env, trade, economy, () => settings);
+  const e = { game, trade, economy, pricer };
+  const onWait = (kind) => (ms, reason) => broadcast({ type: 'wait', kind, ms, reason });
+  trade.limiters.search.onWait = onWait('search');
+  trade.limiters.fetch.onWait = onWait('fetch');
+  engines.set(gameId, e);
+  return e;
+}
+
+// ---- очередь задач трейда ----
+const ports = new Set();
+const tasks = new Map(); // key -> { key, priority, run, subs: Map(port -> Set(uid)), seq }
+let seq = 0; let running = null; let paused = false; let haltedUntil = 0; let haltReason = null;
+
+function broadcast(msg) { for (const p of ports) { try { p.postMessage(msg); } catch { /* вкладка закрылась */ } } }
+function send(port, msg) { try { port.postMessage(msg); } catch { /* вкладка закрылась */ } }
+function tradeAuth() { const o = {}; for (const [id, e] of engines) o[id] = e.trade.tier() === 'auth' ? (e.trade.loggedIn === true ? 'yes' : 'unknown') : (settings.useSession ? 'no' : 'off'); return o; }
+function status() { return { type: 'status', queued: tasks.size + (running ? 1 : 0), paused, haltedUntil, haltReason, tradeAuth: tradeAuth() }; }
+
+function notify(task, patch) {
+  for (const [port, uids] of task.subs) for (const uid of uids) send(port, { type: 'update', uid, result: { ...patch, uid } });
+}
+
+async function pump() {
+  if (running || paused) return;
+  if (haltedUntil > Date.now()) { setTimeout(pump, Math.min(haltedUntil - Date.now() + 50, 20000)); return; }
+  let next = null;
+  for (const t of tasks.values()) {
+    if (!t.subs.size) continue;
+    if (!next || t.priority < next.priority || (t.priority === next.priority && t.seq < next.seq)) next = t;
+  }
+  if (!next) { for (const [k, t] of tasks) if (!t.subs.size) tasks.delete(k); broadcast(status()); return; }
+  tasks.delete(next.key);
+  running = next;
+  broadcast(status());
+  try {
+    const res = await next.run((pr) => notify(next, { status: 'pending', progress: pr, ...(next.preliminary || {}) }));
+    notify(next, res);
+    haltReason = null;
+  } catch (e) {
+    const kind = e instanceof TradeError ? e.kind : 'error';
+    notify(next, { ...(next.preliminary || {}), status: next.preliminary?.value !== undefined ? 'done' : 'error', error: kind, message: String(e?.message || e) });
+    if (kind === 'auth' || kind === 'network' || kind === 'ratelimit') {
+      // дальше долбить бессмысленно: ждём и говорим, в чём дело
+      haltedUntil = Date.now() + (kind === 'ratelimit' ? 120000 : 60000); haltReason = kind;
+      next.attempts = (next.attempts || 0) + 1;
+      if (next.attempts < 3) tasks.set(next.key, next); // вернём задачу в очередь, но не бесконечно
+    } else { haltReason = null; }
+  } finally {
+    running = null;
+    broadcast(status());
+    pump();
+  }
+}
+
+async function handlePrice(port, msg) {
+  await settingsReady;
+  if (!settings.enabled) { send(port, { type: 'update', uid: msg.uid, result: { uid: msg.uid, status: 'skip' } }); return; }
+  const eng = engine(msg.game);
+  if (!eng) { send(port, { type: 'update', uid: msg.uid, result: { uid: msg.uid, status: 'skip' } }); return; }
+  try {
+    const { result, task } = await eng.pricer.prepare(msg.item, msg.ctx);
+    send(port, { type: 'update', uid: msg.uid, result: { ...result, uid: msg.uid } });
+    if (!task) return;
+    let t = tasks.get(task.key);
+    if (running && running.key === task.key) t = running;
+    if (!t) { t = { ...task, subs: new Map(), seq: seq++, preliminary: result.value !== undefined ? result : null }; tasks.set(task.key, t); }
+    if (!t.subs.has(port)) t.subs.set(port, new Set());
+    t.subs.get(port).add(msg.uid);
+    broadcast(status());
+    pump();
+  } catch (e) {
+    const kind = e instanceof TradeError ? e.kind : 'error';
+    send(port, { type: 'update', uid: msg.uid, result: { uid: msg.uid, status: 'error', error: kind, message: String(e?.message || e) } });
+  }
+}
+
+function dropPort(port) {
+  ports.delete(port);
+  for (const t of tasks.values()) t.subs.delete(port);
+  if (running) running.subs.delete(port);
+}
+
+async function clearPriceCache() {
+  const all = await chrome.storage.local.get(null);
+  const keys = Object.keys(all).filter((k) => k.startsWith('pc:'));
+  if (keys.length) await chrome.storage.local.remove(keys);
+  return keys.length;
+}
+
+async function clearAllData() {
+  const all = await chrome.storage.local.get(null);
+  const keys = Object.keys(all).filter((k) => /^(pc:|td:|eco:)/.test(k));
+  if (keys.length) await chrome.storage.local.remove(keys);
+  engines.clear();
+  return keys.length;
+}
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== 'pnp') return;
+  ports.add(port);
+  reloadIfUpdatedOnDisk();
+  port.onDisconnect.addListener(() => dropPort(port));
+  port.onMessage.addListener((msg) => {
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'price') handlePrice(port, msg);
+    else if (msg.type === 'ping') send(port, { type: 'pong' });
+    else if (msg.type === 'pause') { paused = !!msg.value; broadcast(status()); if (!paused) pump(); }
+    else if (msg.type === 'forget') { for (const t of tasks.values()) t.subs.get(port)?.delete(msg.uid); }
+    else if (msg.type === 'reset') { for (const t of tasks.values()) t.subs.delete(port); haltedUntil = 0; haltReason = null; for (const e of engines.values()) e.trade.resetAuth(); clearPriceCache().then(() => send(port, { type: 'resetDone' })); }
+    else if (msg.type === 'status') send(port, status());
+  });
+  settingsReady.then(() => send(port, { ...status(), type: 'hello', settings }));
+});
+
+chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+  if (msg?.type === 'clearCache') { clearPriceCache().then((n) => reply({ ok: true, removed: n })); return true; }
+  if (msg?.type === 'clearAll') { clearAllData().then((n) => reply({ ok: true, removed: n })); return true; }
+  if (msg?.type === 'openOptions') { chrome.runtime.openOptionsPage(); reply({ ok: true }); return false; }
+  if (msg?.type === 'openTrade') { const g = GAMES[msg.game] || GAMES.poe2; chrome.tabs.create({ url: `${g.trade.origin}/trade` }); reply({ ok: true }); return false; }
+  if (msg?.type === 'getStatus') { reply({ ...status(), ports: ports.size }); return false; }
+  return false;
+});
