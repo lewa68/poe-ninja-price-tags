@@ -12,6 +12,16 @@ document.title = L.su_title;
 
 let dir = null; let perm = 'prompt'; let flags = {}; let err = '';
 
+// В части браузеров на Chromium (прежде всего Brave) доступ к папкам выключен переключателем в flags.
+const FLAG_URL = 'chrome://flags/#file-system-access-api';
+const canPick = typeof window.showDirectoryPicker === 'function';
+function browserName() {
+  if (navigator.brave) return 'Brave';
+  const skip = /chromium|not.?a.?brand|google chrome/i;
+  const b = (navigator.userAgentData?.brands || []).map((x) => x.brand).find((x) => !skip.test(x));
+  return b || '';
+}
+
 async function refresh() {
   dir = await loadDir();
   perm = dir ? await dirPermission(dir) : 'prompt';
@@ -20,6 +30,14 @@ async function refresh() {
 }
 
 function render() {
+  $('step0').hidden = canPick;
+  if (!canPick) {
+    const name = browserName();
+    $('s0title').textContent = name ? L.su_s0.replace('{b}', name) : L.su_s0_any;
+    $('s0text').textContent = L.su_s0_h;
+    $('flagUrl').textContent = (navigator.brave ? 'brave' : 'chrome') + FLAG_URL.slice(6);
+    $('step1').classList.add('is-off'); $('pick').disabled = true;
+  }
   const s1 = !!dir;
   const s2 = s1 && perm === 'granted' && !!flags.asked;
   $('step1').classList.toggle('is-done', s1);
@@ -39,7 +57,7 @@ function render() {
 $('pick').addEventListener('click', async () => {
   err = '';
   try {
-    if (!window.showDirectoryPicker) { err = L.upd_unsupported; render(); return; }
+    if (!canPick) return;
     const picked = await window.showDirectoryPicker({ id: 'pnp-ext', mode: 'readwrite' });
     const loaded = await (await fetch(chrome.runtime.getURL('manifest.json'), { cache: 'no-store' })).text();
     if (!(await isOwnFolder(picked, loaded))) { err = L.upd_pick_bad; render(); return; }
@@ -79,5 +97,6 @@ async function checkNow() {
   else $('upd').textContent = L[`upd_st_${u.state}`] || '';
 }
 
+$('flag').addEventListener('click', () => chrome.tabs.create({ url: FLAG_URL }));
 $('where').addEventListener('click', () => chrome.tabs.create({ url: `chrome://extensions/?id=${chrome.runtime.id}` }));
 await refresh();

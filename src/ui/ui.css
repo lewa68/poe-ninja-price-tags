@@ -53,3 +53,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .mock span.pick { outline: 3px solid #e0b65c; outline-offset: 1px; font-weight: 700; }
 .step.is-done .mock, #step2.is-done .hint { display: none; }
 .done { color: #8fd19e; font-size: 16px; margin: 20px 0 0; }
+#step0 .step-n { background: #3a1c12; border-color: #8a4a26; color: #f0a070; }
+.s0list { margin: 6px 0 10px; padding-left: 20px; color: #c5ccd6; }
+.s0list li { margin: 3px 0; }
+#flagUrl { background: #1a2029; border: 1px solid #2a313b; border-radius: 5px; padding: 6px 8px; font-size: 12.5px; user-select: all; }
