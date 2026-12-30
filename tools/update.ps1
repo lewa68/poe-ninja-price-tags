@@ -24,7 +24,7 @@ if (-not $latest) { Say 'no release tags found'; exit 1 }
 $current = (& git describe --tags --exact-match HEAD 2>$null | Out-String).Trim()
 if ($current -eq $latest) { Say "up to date: $latest"; exit 0 }
 
-$out = (& git checkout --quiet --detach $latest 2>&1 | Out-String).Trim()
+$out = (& git checkout --quiet --force --detach $latest 2>&1 | Out-String).Trim()
 if ($LASTEXITCODE -ne 0) { Say "checkout of $latest failed: $out"; exit 1 }
 
 Say "updated to $latest"

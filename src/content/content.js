@@ -12,11 +12,12 @@
       listings: 'лотов', matched: 'модов в запросе', step: 'ступень', cheapest: 'Дешёвые лоты',
       relaxed: 'Точных аналогов нет, запрос ослаблен: цена — нижняя граница.',
       propsOnly: 'Сравнение только по базе и свойствам (урон, защита).',
-      modsHdr: 'Моды по убыванию важности', augHdr: 'В гнёздах', click: 'Клик по ценнику откроет этот поиск на трейде.',
+      modsHdr: 'Моды по убыванию важности', augHdr: 'В гнёздах', click: 'Клик по ценнику откроет этот поиск на трейде.', clickNinja: 'Этот предмет торгуется в обменнике, а не на трейде. Клик откроет его страницу в экономике poe.ninja.',
       ninjaPrice: 'poe.ninja (любой ролл)', league: 'Лига цен', leagueSub: 'лига персонажа закрыта, цены взяты из',
       searching: 'ищу', fetching: 'читаю лоты', queued: 'в очереди',
       e_auth: 'Трейд не пустил. Войди на pathofexile2.com и включи «Использовать мою сессию» в настройках.',
       e_network: 'Нет связи с трейдом.', e_ratelimit: 'GGG притормозил запросы, жду.', e_query: 'Трейд не понял запрос.', e_error: 'Что-то сломалось.',
+      upd: 'Вышла версия', updGo: 'обновить',
       login: 'Открыть трейд и войти', noneShort: 'нет лотов', noneLong: 'На трейде сейчас нет ничего похожего даже после ослабления запроса. Ссылка откроет самый мягкий вариант поиска.',
       noTrade: 'Лотов с такими роллами на трейде сейчас нет. Показана цена poe.ninja за любой ролл, клик откроет все лоты этого уника.', thin: 'Лотов с такими модами всего один-два, цена ненадёжная.',
       guest: 'Вход на сайте трейда не найден: трейд пропускает только короткие запросы (база и до пяти модов), оценка грубее. Сам сайт трейда тоже показывает поиск только после входа. Войди на pathofexile2.com в этом браузере и нажми «Пересчитать».',
@@ -29,11 +30,12 @@
       listings: 'listings', matched: 'mods in query', step: 'level', cheapest: 'Cheapest listings',
       relaxed: 'No exact matches, query relaxed: the price is a lower bound.',
       propsOnly: 'Compared by base and properties only (damage, defences).',
-      modsHdr: 'Mods by importance', augHdr: 'Socketed', click: 'Click the tag to open this search on trade.',
+      modsHdr: 'Mods by importance', augHdr: 'Socketed', click: 'Click the tag to open this search on trade.', clickNinja: 'This item is traded on the currency exchange, not on trade. Click to open its poe.ninja economy page.',
       ninjaPrice: 'poe.ninja (any roll)', league: 'Price league', leagueSub: 'character league is closed, prices from',
       searching: 'searching', fetching: 'reading listings', queued: 'queued',
       e_auth: 'Trade refused. Log in to pathofexile2.com and enable "Use my session" in options.',
       e_network: 'Cannot reach trade.', e_ratelimit: 'GGG throttled requests, waiting.', e_query: 'Trade rejected the query.', e_error: 'Something broke.',
+      upd: 'New version', updGo: 'update',
       login: 'Open trade to log in', noneShort: 'no listings', noneLong: 'Nothing similar on trade right now, even after relaxing the query. The link opens the loosest search.',
       noTrade: 'No listings with these rolls on trade right now. This is the poe.ninja price for any roll; click to see every listing of this unique.', thin: 'Only one or two listings match, the price is shaky.',
       guest: 'No trade site login found: trade only accepts short queries (base plus up to five mods), so estimates are rougher. The trade site itself also shows searches only after login. Log in to pathofexile2.com in this browser and hit Recalculate.',
@@ -233,7 +235,7 @@
     if (r.thin) tip.appendChild(el('div', 'pnp-tip-note', t('thin')));
     if (r.tier === 'guest' && r.source === 'trade') tip.appendChild(el('div', 'pnp-tip-note', t('guest')));
     if (r.substituted) tip.appendChild(el('div', 'pnp-tip-note', `${t('leagueSub')} ${r.league}.`));
-    if (r.link) tip.appendChild(el('div', 'pnp-tip-foot', t('click')));
+    if (r.link) tip.appendChild(el('div', 'pnp-tip-foot', t(r.linkKind === 'ninja' ? 'clickNinja' : 'click')));
     document.body.appendChild(tip);
     const br = b.getBoundingClientRect(); const tr = tip.getBoundingClientRect();
     let left = br.left + br.width / 2 - tr.width / 2; left = Math.max(8, Math.min(left, window.innerWidth - tr.width - 8));
@@ -247,9 +249,10 @@
     if (!settings.showPanel || !items.size) { panel?.remove(); panel = null; return; }
     if (!panel) {
       panel = el('div', 'pnp-panel');
-      panel.innerHTML = '<div class="pnp-p-head"><span class="pnp-p-title"></span><button class="pnp-p-min" type="button"></button></div><div class="pnp-p-body"><div class="pnp-p-total"></div><div class="pnp-p-sub"></div><div class="pnp-p-status"></div><div class="pnp-p-league"></div><div class="pnp-p-note"></div><button type="button" class="pnp-p-login" data-a="login"></button><div class="pnp-p-btns"><button type="button" data-a="pause"></button><button type="button" data-a="recalc"></button><button type="button" data-a="options"></button></div></div>';
+      panel.innerHTML = '<div class="pnp-p-head"><span class="pnp-p-title"></span><button class="pnp-p-min" type="button"></button></div><div class="pnp-p-body"><div class="pnp-p-total"></div><div class="pnp-p-sub"></div><div class="pnp-p-status"></div><div class="pnp-p-league"></div><div class="pnp-p-note"></div><button type="button" class="pnp-p-login" data-a="login"></button><button type="button" class="pnp-p-login pnp-p-upd"></button><div class="pnp-p-btns"><button type="button" data-a="pause"></button><button type="button" data-a="recalc"></button><button type="button" data-a="options"></button></div></div>';
       panel.querySelector('.pnp-p-min').addEventListener('click', () => { collapsed = !collapsed; scheduleRender(); });
       panel.querySelector('.pnp-p-login').addEventListener('click', () => chrome.runtime.sendMessage({ type: 'openTrade', game }));
+      panel.querySelector('.pnp-p-upd').addEventListener('click', () => chrome.runtime.sendMessage({ type: 'openOptions' }));
       panel.querySelector('.pnp-p-btns').addEventListener('click', (ev) => {
         const a = ev.target?.dataset?.a;
         if (a === 'pause') post({ type: 'pause', value: !status.paused });
@@ -292,6 +295,8 @@
     panel.querySelector('.pnp-p-league').textContent = league ? `${t('league')}: ${league}${sub ? ` (${t('leagueSub')} ${league})` : ''}` : '';
     const note = panel.querySelector('.pnp-p-note'); note.textContent = guest ? t('guest') : ''; note.style.display = guest ? '' : 'none';
     const lg = panel.querySelector('.pnp-p-login'); lg.textContent = t('login'); lg.style.display = guest && settings.useSession ? '' : 'none';
+    const needUpd = ['need-folder', 'need-permission', 'available'].includes(status.upd?.state);
+    const ub = panel.querySelector('.pnp-p-upd'); ub.textContent = needUpd ? `${t('upd')} ${status.upd.latest}: ${t('updGo')}` : ''; ub.style.display = needUpd ? '' : 'none';
     panel.querySelector('[data-a="pause"]').textContent = status.paused ? t('resume') : t('pause');
     panel.querySelector('[data-a="recalc"]').textContent = t('recalc');
     panel.querySelector('[data-a="options"]').textContent = t('options');

@@ -3,12 +3,13 @@
 <head><meta charset="utf-8"><link rel="stylesheet" href="ui.css"></head>
 <body class="popup">
 <main>
-  <h1>poe.ninja Price Tags</h1>
+  <h1>poe.ninja Price Tags <small id="ver"></small></h1>
   <label class="row check"><input type="checkbox" id="enabled"><span data-i="enabled"></span></label>
   <label class="row"><span><span data-i="minRollPct"></span> <b id="minRollPctVal"></b></span><input type="range" id="minRollPct" min="50" max="100" step="5"></label>
   <label class="row"><span data-i="tradeLang"></span>
-    <select id="tradeLang"><option value="auto" data-i="auto_ui"></option><option value="ru">Русский</option><option value="en">English</option></select></label>
+    <select id="tradeLang"><option value="auto" data-i="auto_trade"></option><option value="ru">Русский</option><option value="en">English</option></select></label>
   <div class="status" id="status"></div>
+  <button class="upd-note" id="upd" type="button" hidden></button>
   <div class="btns"><button id="clearCache" type="button" data-i="clearCache"></button><button id="open" type="button" data-i="p_open"></button><span id="msg"></span></div>
 </main>
 <script src="options.js" type="module"></script>

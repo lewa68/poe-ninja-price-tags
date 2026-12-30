@@ -51,7 +51,8 @@ export class Pricer {
     const types = await this.trade.typeSet(dataLang).catch(() => null);
     const tables = { dataIndex: dataTables.index, enIndex: enTables.index, categories: dataTables.categories, types };
     let tradeLang = settings.tradeLang;
-    if (tradeLang === 'auto') tradeLang = ctx?.uiLang === 'ru' ? 'ru' : 'en';
+    // по умолчанию ссылка ведёт ровно на тот поиск, которым нашлась цена: на языке данных предмета
+    if (tradeLang === 'auto') tradeLang = dataLang;
     return { settings, dataLang, tradeLang, league, charLeague, substituted, tables };
   }
 
@@ -63,7 +64,7 @@ export class Pricer {
   cacheKey(item, c) {
     const s = c.settings;
     const sig = {
-      v: 2, g: this.game.id, l: c.league, tl: c.tradeLang, st: s.status, p: s.minRollPct, ms: s.maxSteps, ru: s.refineUniques,
+      v: 4, g: this.game.id, l: c.league, tl: c.tradeLang, st: s.status, p: s.minRollPct, ms: s.maxSteps, ru: s.refineUniques,
       k: item.kind, r: item.rarity, n: item.rarity === 'unique' ? item.name : '', b: item.baseType, c: item.category,
       pr: [item.props.armour, item.props.evasion, item.props.es, item.props.block, Math.round(item.props.dps || 0), Math.round(item.props.pdps || 0), item.props.spirit],
       m: item.mods.map((m) => `${m.ids[0] || m.text}:${m.values.join('/')}`).sort(),
@@ -87,7 +88,8 @@ export class Pricer {
       const name = await this.enName(item.baseType || item.typeLine, c.dataLang);
       const rec = ex?.byName.get(String(name).toLowerCase());
       if (!rec) return { result: { ...base, status: 'none', source: 'exchange', note: 'no-economy' } };
-      return { result: { ...base, status: 'done', source: 'exchange', value: rec.value, exchangeType: rec.type } };
+      const link = this.game.ninja.economyUrl?.(c.league, rec.type, rec.detailsId) || null;
+      return { result: { ...base, status: 'done', source: 'exchange', value: rec.value, exchangeType: rec.type, link, linkKind: link ? 'ninja' : undefined } };
     }
     if (item.kind === 'gem') return { result: { ...base, status: 'skip' } };
     if (item.kind === 'flask' && item.rarity !== 'unique' && !c.settings.priceFlasks) return { result: { ...base, status: 'skip' } };
@@ -134,10 +136,11 @@ export class Pricer {
     base.mods = plan.filters.map((f) => ({ text: f.text, weight: f.weight }));
 
     const preliminary = ninja ? { ...base, status: plan.steps.length ? 'pending' : 'done', source: 'ninja', value: ninja.value } : null;
-    if (preliminary && plan.steps.length === 0) {
+    if (preliminary) {
+      // пока идёт уточнение, ценник уже ведёт на все лоты этого уника
       const q = { status: { option: c.settings.status }, name: item.name, type: item.baseType, stats: [{ type: 'and', filters: [] }] };
       preliminary.link = await this.trade.pageUrl(q, c.league, c.dataLang, c.tradeLang).catch(() => null);
-      return { result: preliminary };
+      if (plan.steps.length === 0) return { result: preliminary };
     }
 
     const keyOf = (t) => `${this.cacheKey(item, c)}${t === 'guest' ? 'g' : ''}`;
@@ -208,7 +211,7 @@ export class Pricer {
       const sum = summarize(listings, ex.rates);
       const sample = listings.find((l) => l?.item?.baseType)?.item;
       const known = sample ? { type: sample.baseType, name: s.query.name && sample.name ? sample.name : undefined } : null;
-      const link = await this.trade.pageUrl(s.query, c.league, c.dataLang, c.tradeLang, known).catch(() => null);
+      const link = await this.trade.pageUrl(s.query, c.league, c.dataLang, c.tradeLang, known, found.id).catch(() => null);
       lastQuery = s.query;
       if (sum) {
         return {

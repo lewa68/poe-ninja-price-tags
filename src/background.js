@@ -4,6 +4,7 @@ import { DEFAULTS, loadSettings } from './core/settings.js';
 import { TradeApi, TradeError } from './core/tradeApi.js';
 import { Economy } from './core/economy.js';
 import { Pricer } from './core/pricer.js';
+import { latestRelease, cmpVersion, loadDir, dirPermission, isOwnFolder, installRelease } from './core/updater.js';
 
 let settings = { ...DEFAULTS };
 const settingsReady = loadSettings().then((s) => { settings = s; });
@@ -47,6 +48,63 @@ reloadIfUpdatedOnDisk();
 // проверяем диск и по таймеру, чтобы обновление подхватывалось без открытых страниц
 chrome.alarms.create('pnp-disk-check', { periodInMinutes: 30 });
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'pnp-disk-check') reloadIfUpdatedOnDisk(); });
+// ---- самообновление по выпускам на GitHub ----
+// Расширение само проверяет выпуски и переписывает свои файлы в привязанной папке, затем перезапускается.
+const UPD_NEEDS_USER = ['need-folder', 'need-permission', 'available'];
+let upd = {}; let updating = null;
+const updReady = chrome.storage.local.get('upd').then(async (r) => {
+  upd = r.upd || {};
+  const cur = chrome.runtime.getManifest().version;
+  // после перезапуска на новой версии старые пометки "ждёт установки" уже неактуальны
+  if (upd.latest && cmpVersion(upd.latest, cur) <= 0 && (upd.state !== 'uptodate' || upd.current !== cur)) await setUpd({ current: cur, state: 'uptodate', error: null, message: null });
+  else updBadge();
+});
+function updBadge() {
+  try {
+    const need = UPD_NEEDS_USER.includes(upd.state);
+    chrome.action.setBadgeText({ text: need ? '↑' : '' });
+    if (need) chrome.action.setBadgeBackgroundColor({ color: '#c9a227' });
+  } catch { /* значка нет */ }
+}
+async function setUpd(patch) {
+  upd = { ...upd, ...patch };
+  await chrome.storage.local.set({ upd });
+  updBadge();
+  broadcast(status());
+  return upd;
+}
+function checkUpdate(force = false) {
+  if (updating) return updating;
+  updating = (async () => {
+    await Promise.all([settingsReady, updReady]);
+    const cur = chrome.runtime.getManifest();
+    // не чаще раза в час, если только сама версия не сменилась с прошлой проверки
+    if (!force && upd.current === cur.version && upd.checkedAt && Date.now() - upd.checkedAt < 60 * 60 * 1000) return upd;
+    try {
+      const rel = await latestRelease();
+      const base = { checkedAt: Date.now(), current: cur.version, latest: rel.version, error: null, message: null };
+      if (cmpVersion(rel.version, cur.version) <= 0) return await setUpd({ ...base, state: 'uptodate' });
+      if (!settings.autoUpdate && !force) return await setUpd({ ...base, state: 'available' });
+      const dir = await loadDir();
+      const loaded = await (await fetch(chrome.runtime.getURL('manifest.json'), { cache: 'no-store' })).text();
+      if (!dir) return await setUpd({ ...base, state: 'need-folder' });
+      if (await dirPermission(dir) !== 'granted') return await setUpd({ ...base, state: 'need-permission' });
+      if (!(await isOwnFolder(dir, loaded))) return await setUpd({ ...base, state: 'need-folder', message: 'wrong-folder' });
+      await setUpd({ ...base, state: 'installing' });
+      await installRelease(rel, dir, cur);
+      await setUpd({ ...base, state: 'installed', installedAt: Date.now() });
+      chrome.runtime.reload();
+      return upd;
+    } catch (e) {
+      return await setUpd({ checkedAt: Date.now(), current: cur.version, state: 'error', error: e?.kind || 'error', message: String(e?.message || e) });
+    }
+  })().finally(() => { updating = null; });
+  return updating;
+}
+checkUpdate();
+chrome.alarms.create('pnp-update-check', { periodInMinutes: 180 });
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'pnp-update-check') checkUpdate(); });
+
 // после обновления открытые вкладки poe.ninja остаются со старым скриптом: перезагружаем их
 chrome.runtime.onInstalled.addListener(async (d) => {
   if (d.reason !== 'update') return;
@@ -80,7 +138,7 @@ let seq = 0; let running = null; let paused = false; let haltedUntil = 0; let ha
 function broadcast(msg) { for (const p of ports) { try { p.postMessage(msg); } catch { /* вкладка закрылась */ } } }
 function send(port, msg) { try { port.postMessage(msg); } catch { /* вкладка закрылась */ } }
 function tradeAuth() { const o = {}; for (const [id, e] of engines) o[id] = e.trade.tier() === 'auth' ? (e.trade.loggedIn === true ? 'yes' : 'unknown') : (settings.useSession ? 'no' : 'off'); return o; }
-function status() { return { type: 'status', queued: tasks.size + (running ? 1 : 0), paused, haltedUntil, haltReason, tradeAuth: tradeAuth() }; }
+function status() { return { type: 'status', queued: tasks.size + (running ? 1 : 0), paused, haltedUntil, haltReason, tradeAuth: tradeAuth(), upd: { state: upd.state, latest: upd.latest } }; }
 
 function notify(task, patch) {
   for (const [port, uids] of task.subs) for (const uid of uids) send(port, { type: 'update', uid, result: { ...patch, uid } });
@@ -165,6 +223,7 @@ chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== 'pnp') return;
   ports.add(port);
   reloadIfUpdatedOnDisk();
+  checkUpdate();
   port.onDisconnect.addListener(() => dropPort(port));
   port.onMessage.addListener((msg) => {
     if (!msg || typeof msg !== 'object') return;
@@ -181,8 +240,10 @@ chrome.runtime.onConnect.addListener((port) => {
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   if (msg?.type === 'clearCache') { clearPriceCache().then((n) => reply({ ok: true, removed: n })); return true; }
   if (msg?.type === 'clearAll') { clearAllData().then((n) => reply({ ok: true, removed: n })); return true; }
-  if (msg?.type === 'openOptions') { chrome.runtime.openOptionsPage(); reply({ ok: true }); return false; }
   if (msg?.type === 'openTrade') { const g = GAMES[msg.game] || GAMES.poe2; chrome.tabs.create({ url: `${g.trade.origin}/trade` }); reply({ ok: true }); return false; }
+  if (msg?.type === 'updCheck') { checkUpdate(true).then((u) => reply({ ok: true, upd: u })); return true; }
+  if (msg?.type === 'updState') { updReady.then(() => reply({ ok: true, upd, version: chrome.runtime.getManifest().version })); return true; }
+  if (msg?.type === 'openOptions') { chrome.runtime.openOptionsPage(); reply({ ok: true }); return false; }
   if (msg?.type === 'getStatus') { reply({ ...status(), ports: ports.size }); return false; }
   return false;
 });

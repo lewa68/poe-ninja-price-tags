@@ -23,6 +23,16 @@ export const GAMES = {
       stashTypes: [
         'UniqueWeapons', 'UniqueArmours', 'UniqueAccessories', 'UniqueFlasks', 'UniqueCharms', 'UniqueJewels',
       ],
+      // адрес страницы предмета в экономике: /poe2/economy/<лига>/<раздел>/<предмет>
+      economyTypeSlug: {
+        Currency: 'currency', Fragments: 'fragments', Runes: 'runes', SoulCores: 'soul-cores', Idols: 'idols',
+        LineageSupportGems: 'lineage-support-gems', UncutGems: 'uncut-gems', Essences: 'essences', Breach: 'breach-catalyst',
+      },
+      economyUrl(league, type, detailsId) {
+        const slug = this.economyTypeSlug[type];
+        if (!slug || !detailsId || !league) return null;
+        return `https://poe.ninja/poe2/economy/${String(league).toLowerCase().replace(/[^a-z0-9]/g, '')}/${slug}/${detailsId}`;
+      },
     },
     trade: {
       origin: 'https://pathofexile2.com',

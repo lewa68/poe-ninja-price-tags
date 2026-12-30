@@ -184,7 +184,8 @@ export class TradeApi {
 
   // Ссылка на поиск на нужном языке сайта. Запрос кодируется прямо в адрес.
   // Названия базы и уника привязаны к языку сайта: known — названия на языке трейда, взятые из найденного лота.
-  async pageUrl(query, league, dataLang, tradeLang, known = null) {
+  // searchId — идентификатор, который трейд сам выдал на этот поиск: если язык тот же, ссылка ведёт ровно на него.
+  async pageUrl(query, league, dataLang, tradeLang, known = null, searchId = null) {
     let q = query; let lang = tradeLang;
     if (tradeLang !== dataLang && (query.type || query.name)) {
       let t = query.type ? known?.type : undefined;
@@ -199,6 +200,7 @@ export class TradeApi {
       if ((query.type && !t) || (query.name && !n)) lang = dataLang;
       else q = { ...query, ...(t ? { type: t } : {}), ...(n ? { name: n } : {}) };
     }
+    if (searchId && q === query && lang === dataLang) return this.game.trade.pageUrl(lang, league, searchId);
     return this.game.trade.pageUrl(lang, league, await encodeQuery(q));
   }
 }

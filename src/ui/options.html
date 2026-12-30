@@ -18,7 +18,7 @@
     <label class="row"><span data-i="uiLang"></span>
       <select id="uiLang"><option value="auto" data-i="auto_site"></option><option value="ru">Русский</option><option value="en">English</option></select></label>
     <label class="row"><span data-i="tradeLang"></span>
-      <select id="tradeLang"><option value="auto" data-i="auto_ui"></option><option value="ru">Русский (pathofexile2.com/ru)</option><option value="en">English</option></select></label>
+      <select id="tradeLang"><option value="auto" data-i="auto_trade"></option><option value="ru">Русский (pathofexile2.com/ru)</option><option value="en">English</option></select></label>
     <label class="row"><span data-i="displayCurrency"></span>
       <select id="displayCurrency"><option value="auto" data-i="cur_auto"></option><option value="divine">Divine</option><option value="chaos">Chaos</option><option value="exalted">Exalted</option></select></label>
     <label class="row check"><input type="checkbox" id="showPanel"><span data-i="showPanel"></span></label>
@@ -60,7 +60,16 @@
       <select id="cacheHours"><option value="1">1</option><option value="3">3</option><option value="6">6</option><option value="12">12</option><option value="24">24</option></select></label>
     <div class="btns"><button id="clearCache" type="button" data-i="clearCache"></button><button id="clearAll" type="button" data-i="clearAll"></button><span id="msg"></span></div>
   </section>
+  <section id="update">
+    <h2 data-i="s_update"></h2>
+    <p class="upd-line" id="updLine"></p>
+    <p class="upd-state" id="updState"></p>
+    <label class="row check"><input type="checkbox" id="autoUpdate"><span data-i="autoUpdate"></span></label>
+    <div class="btns"><button id="updAct" type="button"></button><button id="updCheck" type="button" data-i="upd_check"></button><button id="updForget" type="button" data-i="upd_forget"></button></div>
+    <p class="hint" data-i="upd_h"></p>
+  </section>
 </main>
 <script src="options.js" type="module"></script>
+<script src="update.js" type="module"></script>
 </body>
 </html>

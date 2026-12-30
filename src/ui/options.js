@@ -1,7 +1,7 @@
 import { DEFAULTS, loadSettings, saveSettings } from '../core/settings.js';
 import { S, lang, applyStrings } from './strings.js';
 
-const FIELDS = ['enabled', 'uiLang', 'tradeLang', 'displayCurrency', 'showPanel', 'minRollPct', 'status', 'maxSteps', 'refineUniques', 'priceFlasks', 'priceGems', 'showAugments', 'leagueMode', 'leagueManual', 'limitUsage', 'useSession', 'cacheHours'];
+const FIELDS = ['enabled', 'uiLang', 'tradeLang', 'displayCurrency', 'showPanel', 'minRollPct', 'status', 'maxSteps', 'refineUniques', 'priceFlasks', 'priceGems', 'showAugments', 'leagueMode', 'leagueManual', 'limitUsage', 'useSession', 'cacheHours', 'autoUpdate'];
 const $ = (id) => document.getElementById(id);
 let settings = { ...DEFAULTS };
 
@@ -13,6 +13,7 @@ function fill() {
   const v = $('minRollPctVal'); if (v) v.textContent = `${settings.minRollPct}%`;
   const lm = $('leagueManual'); if (lm) lm.disabled = settings.leagueMode !== 'manual';
   applyStrings(lang(settings));
+  document.dispatchEvent(new CustomEvent('pnp-settings', { detail: settings }));
 }
 
 async function onChange(e) {
