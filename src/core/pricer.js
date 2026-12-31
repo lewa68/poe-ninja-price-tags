@@ -1,6 +1,6 @@
 // Оценка одного предмета: экономика poe.ninja, затем трейд с постепенным ослаблением запроса.
 import { parseItem, buildProfile, applyBoundRunes } from './itemModel.js';
-import { planRare, planUnique, queryCost, BUDGET } from './queryBuilder.js';
+import { planRare, planUnique, planAlike, queryCost, BUDGET } from './queryBuilder.js';
 import { toPrimary } from './economy.js';
 import { TradeError } from './tradeApi.js';
 import poe2Tiers from '../data/poe2-tiers.js';
@@ -74,7 +74,7 @@ export class Pricer {
   cacheKey(item, c) {
     const s = c.settings;
     const sig = {
-      v: 9, g: this.game.id, l: c.league, tl: c.tradeLang, st: s.status, p: s.minRollPct, ms: s.maxSteps, ru: s.refineUniques,
+      v: 11, g: this.game.id, l: c.league, tl: c.tradeLang, st: s.status, p: s.minRollPct, ms: s.maxSteps, ru: s.refineUniques,
       k: item.kind, r: item.rarity, n: item.rarity === 'unique' ? item.name : '', b: item.baseType, c: item.category,
       pr: [item.props.armour, item.props.evasion, item.props.es, item.props.block, Math.round(item.props.dps || 0), Math.round(item.props.pdps || 0), item.props.spirit],
       m: item.mods.map((m) => `${m.ids[0] || m.text}:${m.values.join('/')}`).sort(),
@@ -160,6 +160,12 @@ export class Pricer {
     let tier = this.trade.tier();
     let plan = makePlan(tier);
     base.mods = [...plan.filters.map((f) => ({ text: f.tier ? `${f.text} (T${f.tier})` : f.text, weight: f.weight })), ...(plan.prop ? [plan.prop] : [])].sort((a, b) => b.weight - a.weight);
+
+    // вторая ссылка для редких вещей: аналоги по суммарной силе модов (на лимит трейда не влияет, это только адрес)
+    if (item.rarity !== 'unique') {
+      const alike = planAlike(item, build, c.settings, hasStat, tier, Math.min(BUDGET.auth, this.trade.authBudget ?? BUDGET.auth));
+      if (alike) base.alike = await this.trade.pageUrl(alike.query, c.league, c.dataLang, c.tradeLang).catch(() => null);
+    }
 
     const preliminary = ninja ? { ...base, status: plan.steps.length ? 'pending' : 'done', source: 'ninja', value: ninja.value } : null;
     if (preliminary) {

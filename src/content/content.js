@@ -13,7 +13,7 @@
       listings: 'лотов', matched: 'модов в запросе', step: 'ступень', cheapest: 'Дешёвые лоты',
       relaxed: 'Точных аналогов нет, запрос ослаблен: цена — нижняя граница.',
       propsOnly: 'Сравнение только по базе и свойствам (урон, защита).',
-      modsHdr: 'Моды по убыванию важности', augHdr: 'В гнёздах', click: 'Клик по ценнику откроет этот поиск на трейде.', clickNinja: 'Этот предмет торгуется в обменнике, а не на трейде. Клик откроет его страницу в экономике poe.ninja.',
+      modsHdr: 'Моды по убыванию важности', augHdr: 'В гнёздах', click: 'Клик по ценнику откроет этот поиск на трейде.', alike: 'Shift+клик: аналоги по силе. Трейд ищет вещи, у которых моды в сумме весят не меньше, даже если набор другой. Так находятся равные вещи дешевле.', clickNinja: 'Этот предмет торгуется в обменнике, а не на трейде. Клик откроет его страницу в экономике poe.ninja.',
       ninjaPrice: 'poe.ninja (любой ролл)', league: 'Лига цен', leagueSub: 'лига персонажа закрыта, цены взяты из',
       searching: 'ищу', fetching: 'читаю лоты', queued: 'в очереди',
       e_auth: 'Трейд не пустил. Войди на pathofexile2.com и включи «Использовать мою сессию» в настройках.',
@@ -31,7 +31,7 @@
       listings: 'listings', matched: 'mods in query', step: 'level', cheapest: 'Cheapest listings',
       relaxed: 'No exact matches, query relaxed: the price is a lower bound.',
       propsOnly: 'Compared by base and properties only (damage, defences).',
-      modsHdr: 'Mods by importance', augHdr: 'Socketed', click: 'Click the tag to open this search on trade.', clickNinja: 'This item is traded on the currency exchange, not on trade. Click to open its poe.ninja economy page.',
+      modsHdr: 'Mods by importance', augHdr: 'Socketed', click: 'Click the tag to open this search on trade.', alike: 'Shift+click: equivalents by power. Trade looks for items whose mods add up to the same weight even if the set differs. That is how equal items turn up cheaper.', clickNinja: 'This item is traded on the currency exchange, not on trade. Click to open its poe.ninja economy page.',
       ninjaPrice: 'poe.ninja (any roll)', league: 'Price league', leagueSub: 'character league is closed, prices from',
       searching: 'searching', fetching: 'reading listings', queued: 'queued',
       e_auth: 'Trade refused. Log in to pathofexile2.com and enable "Use my session" in options.',
@@ -167,11 +167,13 @@
       if (!inline && getComputedStyle(host).position === 'static') host.style.position = 'relative';
       b.addEventListener('click', (ev) => {
         const r = items.get(b.dataset.uid)?.result;
-        if (r?.link) {
+        // Shift+клик открывает поиск аналогов по силе вместо поиска таких же модов
+        const url = ev.shiftKey && r?.alike ? r.alike : r?.link;
+        if (url) {
           ev.preventDefault(); ev.stopPropagation();
           // сайт трейда сейчас сам сделает поиск по этой ссылке: предупреждаем очередь, чтобы не съела его лимит
           if (r.linkKind !== 'ninja') post({ type: 'userSearch', game });
-          window.open(r.link, '_blank', 'noopener');
+          window.open(url, '_blank', 'noopener');
         }
       });
       b.addEventListener('mouseenter', () => showTip(b));
@@ -199,7 +201,7 @@
     if (it?.raw && Number(it.raw.frameType) === 4 && (!r || r.status !== 'done')) hidden = true; // обычные камни без цены не подписываем
     b.style.display = hidden ? 'none' : '';
     if (b.textContent !== text) b.textContent = text;
-    const full = 'pnp-badge ' + (b.dataset.place ? `${b.dataset.place} ` : '') + cls + (r?.link ? ' pnp-link' : '');
+    const full = 'pnp-badge ' + (b.dataset.place ? `${b.dataset.place} ` : '') + cls + (r?.link || r?.alike ? ' pnp-link' : '');
     if (b.className !== full) b.className = full;
   }
 
@@ -259,6 +261,7 @@
     if (r.tier === 'guest' && r.source === 'trade') tip.appendChild(el('div', 'pnp-tip-note', t('guest')));
     if (r.substituted) tip.appendChild(el('div', 'pnp-tip-note', `${t('leagueSub')} ${r.league}.`));
     if (r.link) tip.appendChild(el('div', 'pnp-tip-foot', t(r.linkKind === 'ninja' ? 'clickNinja' : 'click')));
+    if (r.alike) tip.appendChild(el('div', 'pnp-tip-foot', t('alike')));
     document.body.appendChild(tip);
     const br = b.getBoundingClientRect(); const tr = tip.getBoundingClientRect();
     let left = br.left + br.width / 2 - tr.width / 2; left = Math.max(8, Math.min(left, window.innerWidth - tr.width - 8));

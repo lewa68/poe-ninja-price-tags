@@ -116,6 +116,7 @@
       explicitMods: lines,
       mods: !unique && ids.length ? { explicit: ids.map((id) => ({ id })) } : undefined,
       pnpProps: hasDef ? props : undefined,
+      pnpQuality: props.quality || 0,
       // точных значений нет (самоцветы, вещи без описания): берём статы из запроса Mobalytics
       pnpStats: !unique && !lines.length ? stats : [],
       pnpCategory: q.filters?.type_filters?.filters?.category?.option || null,

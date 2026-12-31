@@ -3,16 +3,105 @@
 // лигу или патч выпускать обновление не нужно. Пока свежей таблицы нет, работает та, что вшита в сборку.
 import { normalizeLine, stripMarkup } from './statMatcher.js';
 
-export const TIERS_SRC = { poe2: 'https://repoe-fork.github.io/poe2/mods.min.json' };
-const FORMAT = 3;
+export const TIERS_SRC = { poe2: 'https://repoe-fork.github.io/poe2/' };
+const FILES = ['mods.min.json', 'base_items.min.json', 'augments.min.json'];
+const FORMAT = 4;
 const REFRESH_MS = 3 * 24 * 3600 * 1000;
 const RETRY_MS = 6 * 3600 * 1000;
 const RANGE = /\((-?\d+(?:\.\d+)?)[-–—]+(-?\d+(?:\.\d+)?)\)/g;
 const SCALES = [60, 100];
 const TOKEN = /\((-?\d+(?:\.\d+)?)[-–—]+(-?\d+(?:\.\d+)?)\)|-?\d+(?:\.\d+)?/g;
 
+const WEAPON_CLASSES = new Set(['Two Hand Sword', 'One Hand Sword', 'Dagger', 'One Hand Axe', 'Two Hand Axe', 'One Hand Mace', 'Two Hand Mace', 'Spear', 'Claw', 'Warstaff', 'Flail', 'Bow', 'Crossbow', 'Talisman']);
+const slug = (name) => String(name || '').toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+// что руна или ядро души добавляет к урону в секунду самого оружия
+const RUNE_DPS = [
+  [/^Adds (\d+(?:\.\d+)?) to (\d+(?:\.\d+)?) (Physical|Fire|Cold|Lightning|Chaos) Damage$/i, (m) => ['a', m[3].toLowerCase(), Number(m[1]), Number(m[2])]],
+  [/^(\d+(?:\.\d+)?)% increased Physical Damage$/i, (m) => ['p', Number(m[1])]],
+  [/^(\d+(?:\.\d+)?)% increased Attack Speed$/i, (m) => ['s', Number(m[1])]],
+];
+
+// Базовый урон и скорость оружия: { имя базы: [мин, макс, время атаки в мс] }. Базы-тёзки с разными числами пропускаем.
+export function buildBases(bases) {
+  const out = {}; const bad = new Set();
+  for (const b of Object.values(bases || {})) {
+    const p = b && b.properties;
+    if (!p || !b.name || !WEAPON_CLASSES.has(b.item_class) || b.domain !== 'item' || !(p.attack_time > 0)) continue;
+    const rec = [p.physical_damage_min || 0, p.physical_damage_max || 0, p.attack_time];
+    if (out[b.name] && out[b.name].join() !== rec.join()) bad.add(b.name);
+    out[b.name] = rec;
+  }
+  for (const n of bad) delete out[n];
+  return out;
+}
+
+// Руны и ядра, меняющие урон оружия: { slug: [[для каких вещей, эффект...], ...] }.
+export function buildRunes(augments, bases) {
+  const out = {};
+  for (const [id, a] of Object.entries(augments || {})) {
+    const name = bases?.[id]?.name; if (!name) continue;
+    const list = [];
+    for (const c of Object.values(a.categories || {})) {
+      const target = stripMarkup(Array.isArray(c.target) ? c.target.join(', ') : String(c.target || ''));
+      for (const raw of c.stat_text || []) for (const line of stripMarkup(raw).split('\n')) {
+        for (const [re, fn] of RUNE_DPS) { const m = re.exec(line.trim()); if (m) list.push([target, ...fn(m)]); }
+      }
+    }
+    if (list.length) out[slug(name)] = list;
+  }
+  return out;
+}
+
+const CLASS_WORDS = {
+  claw: 'claw', dagger: 'dagger', onesword: 'sword', twosword: 'sword', oneaxe: 'axe', twoaxe: 'axe', onemace: 'mace', twomace: 'mace',
+  spear: 'spear', flail: 'flail', warstaff: 'quarterstaff', talisman: 'talisman', bow: 'bow', crossbow: 'crossbow',
+};
+// Подходит ли руна, написанная "для луков, арбалетов и копий", оружию этой категории трейда.
+function runeFits(target, sub) {
+  const t = target.toLowerCase();
+  if (/martial weapon|^weapon$|all equipment/.test(t)) return true;
+  const w = CLASS_WORDS[sub]; if (!w) return false;
+  const hand = /^one/.test(sub) ? 'one' : /^two/.test(sub) ? 'two' : null;
+  const stem = w === 'quarterstaff' ? 'quarterstaff|quarterstaves' : `${w}s?`;
+  if (hand && new RegExp(`\\b${hand} hand (${stem})\\b`).test(t)) return true;
+  return new RegExp(`\\b(${stem})\\b`).test(t.replace(/\b(one|two) hand \w+/g, ''));
+}
+
+// Урон в секунду оружия, собранный из базы, качества, модов и рун: источник (Mobalytics) его не показывает.
+// mods: разобранные моды вещи, runes: названия вставленных рун. Возвращает свойства и моды, которые в них вошли.
+const W_ADD = /^adds # to # (physical|fire|cold|lightning|chaos) damage$/i;
+const W_INC = /^#% increased physical damage$/i;
+const W_SPD = /^#% increased attack speed$/i;
+export function calcWeapon(table, baseName, category, mods, quality, runes) {
+  const base = table?.b?.[baseName];
+  if (!base) return null;
+  const sub = String(category || '').split('.')[1];
+  const flat = { physical: [0, 0], fire: [0, 0], cold: [0, 0], lightning: [0, 0], chaos: [0, 0] };
+  let inc = 0; let spd = 0; const used = [];
+  for (const m of mods) {
+    if (m.source === 'implicit' || !m.ids.length) continue;
+    const en = String(m.enText || '').replace(/\s*\(Local\)\s*$/i, '');
+    const a = W_ADD.exec(en);
+    if (a && m.values.length === 2) { flat[a[1].toLowerCase()][0] += m.values[0]; flat[a[1].toLowerCase()][1] += m.values[1]; used.push(m); }
+    else if (W_INC.test(en) && m.value !== null) { inc += m.negated ? -m.value : m.value; used.push(m); }
+    else if (W_SPD.test(en) && m.value !== null) { spd += m.negated ? -m.value : m.value; used.push(m); }
+  }
+  for (const r of runes || []) for (const e of table.r?.[slug(r)] || []) {
+    if (!runeFits(e[0], sub)) continue;
+    if (e[1] === 'a') { flat[e[2]][0] += e[3]; flat[e[2]][1] += e[4]; } else if (e[1] === 'p') inc += e[2]; else if (e[1] === 's') spd += e[2];
+  }
+  const mul = (1 + inc / 100) * (1 + (quality || 0) / 100); // качество в PoE 2 умножает урон отдельно от модов
+  const avg = (a) => (a[0] + a[1]) / 2;
+  const phys = (base[0] + base[1] + flat.physical[0] + flat.physical[1]) / 2 * mul;
+  const ele = avg(flat.fire) + avg(flat.cold) + avg(flat.lightning);
+  const chaos = avg(flat.chaos);
+  const aps = Math.round(1000 / base[2] * (1 + spd / 100) * 100) / 100;
+  if (!(aps > 0) || !(phys + ele + chaos > 0)) return null;
+  return { props: { phys, ele, chaos, aps, pdps: phys * aps, edps: ele * aps, dps: (phys + ele + chaos) * aps, computed: true }, used };
+}
+
 // mods — содержимое mods.min.json. Результат: { v, k: [ключи строк], m: { имяМода: [тир с верха, всего тиров, статы, строки] } }
-export function buildTiers(mods) {
+export function buildTiers(mods, bases = null, augments = null) {
   const keys = []; const keyIdx = new Map();
   const kid = (k) => { if (!keyIdx.has(k)) { keyIdx.set(k, keys.length); keys.push(k); } return keyIdx.get(k); };
   const tags = []; const tagIdx = new Map();
@@ -59,7 +148,7 @@ export function buildTiers(mods) {
     list.sort((a, b) => b.num - a.num || b.lvl - a.lvl); // старший номер = сильнейший тир
     list.forEach((x, i) => { out[x.id][0] = i; out[x.id][1] = list.length; });
   }
-  return { v: FORMAT, k: keys, t: tags, m: out };
+  return { v: FORMAT, k: keys, t: tags, m: out, b: buildBases(bases), r: buildRunes(augments, bases) };
 }
 
 // ---- Чтение таблицы: класс вещи, тир относительно класса, тир по значению ----
@@ -201,9 +290,12 @@ export class TierStore {
     if (valid && age < REFRESH_MS) return;
     if (st?.tried && tried < RETRY_MS) return; // недавно не получилось: не долбим
     try {
-      const res = await this.env.fetch(this.url);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = buildTiers(await res.json());
+      const [mods, bases, augments] = await Promise.all(FILES.map(async (f) => {
+        const res = await this.env.fetch(this.url + f);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      }));
+      const data = buildTiers(mods, bases, augments);
       if (Object.keys(data.m).length < 500) throw new Error('table looks broken');
       this.data = data; this.source = 'fresh';
       await this.env.storage.set(key, { ts: now, data });

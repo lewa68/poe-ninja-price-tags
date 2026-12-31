@@ -1,6 +1,6 @@
 // Разбор предмета из JSON poe.ninja (формат как у API GGG) в удобную модель.
 import { stripMarkup, scalarValue, normalizeLine, templateKey } from './statMatcher.js';
-import { tagsFor, classRank, inferTier } from './tiers.js';
+import { tagsFor, classRank, inferTier, calcWeapon } from './tiers.js';
 
 const MOD_SOURCES = [
   // поле, домены трейда по очереди, метка источника
@@ -188,7 +188,7 @@ export function parseItem(d, game, tables) {
   }
   if (kind !== 'weapon' && kind !== 'armour' && kind !== 'accessory' && kind !== 'jewel' && kind !== 'flask' && kind !== 'currency' && kind !== 'gem') kind = 'other';
 
-  const martial = kind === 'weapon' && !!props.aps && (props.dps || 0) > 0;
+  let martial = kind === 'weapon' && !!props.aps && (props.dps || 0) > 0;
   // У предмета без свойств (урон, защита) их роль играют сами локальные моды: в фильтры идут они.
   const noProps = !!d.pnpNoProps;
   const preferLocal = kind === 'armour' || martial || (noProps && kind === 'weapon');
@@ -247,6 +247,12 @@ export function parseItem(d, game, tables) {
 
   const equip = kind !== 'currency' && kind !== 'gem';
   const runes = equip ? socketedRunes(d) : [];
+
+  // Источник не показывает урон оружия (Mobalytics): считаем урон в секунду сами и ищем по нему, как на poe.ninja.
+  if (noProps && kind === 'weapon' && rarity !== 'unique' && !martial && tables.tiers?.b) {
+    const w = calcWeapon(tables.tiers, baseType, category, mods, d.pnpQuality || 0, runes.map((r) => r.name));
+    if (w) { Object.assign(props, w.props); martial = true; for (const m of w.used) m.inProps = true; }
+  }
   const runeLines = equip ? (d.runeMods || []).flatMap((l) => stripMarkup(l).split(/\n/)).map((l) => l.trim()).filter(Boolean).map((text) => ({ text, key: normalizeLine(text).key })) : [];
 
   const augments = (d.socketedItems || [])

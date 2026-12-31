@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { StatIndex } from '../src/core/statMatcher.js';
 import { parseItem, buildProfile } from '../src/core/itemModel.js';
-import { planRare, queryCost, BUDGET } from '../src/core/queryBuilder.js';
+import { planRare, planAlike, queryCost, BUDGET } from '../src/core/queryBuilder.js';
 import { GAMES } from '../src/core/games.js';
 import { DEFAULTS } from '../src/core/settings.js';
 const STATS = '/tmp/pathofexile2.com_api_trade_data_stats.json';
@@ -69,4 +69,32 @@ test('тиры: порог ставится по нижней границе т�
   const plain = parseItem(raw, GAMES.poe2, { dataIndex: idx, enIndex: idx, categories: new Map() });
   const plan2 = planRare(plain, build, { ...DEFAULTS, minRollPct: 80 }, (id) => idx.byId.has(id), 'auth', () => true);
   assert.equal(plan2.steps[0].query.stats[0].filters.find((x) => x.id === 'explicit.stat_4067062424').value.min, 22);
+});
+
+test('аналоги по силе: руна и уровни умений обязательны, остальное идёт взвешенной суммой', { skip: !have }, () => {
+  const idx = new StatIndex(JSON.parse(fs.readFileSync(STATS, 'utf8')).result);
+  const categories = new Map();
+  for (const g of JSON.parse(fs.readFileSync(FILTERS, 'utf8')).result) for (const f of g.filters) if (f.id === 'category') for (const o of f.option.options) if (o.id) categories.set(o.text.toLowerCase(), o.id);
+  const build = buildProfile(null);
+  const tables = { dataIndex: idx, enIndex: idx, categories };
+  const hasStat = (id) => idx.byId.has(id);
+  const item = parseItem(bow, GAMES.poe2, tables);
+  const a = planAlike(item, build, DEFAULTS, hasStat, 'auth');
+  assert.ok(a, 'для входа запрос аналогов есть');
+  const and = a.query.stats.find((g) => g.type === 'and').filters;
+  assert.ok(and.some((f) => f.id === 'rune.stat_3885405204'), 'руна наследия обязательна');
+  assert.equal(and.find((f) => f.id === 'explicit.stat_1202301673')?.value.min, 4);
+  const w = a.query.stats.find((g) => g.type === 'weight2');
+  assert.ok(w && w.filters.length >= 2 && w.value.min > 0);
+  assert.ok(w.filters.every((f) => f.value.weight > 0 && !and.some((x) => x.id === f.id)));
+  assert.ok(a.query.filters.equipment_filters.filters.dps, 'урон в секунду остаётся обязательным');
+  assert.ok(queryCost(a.query) <= BUDGET.auth);
+  // гостю трейд пропустит только короткий запрос, а оружие без урона в секунду так искать нельзя
+  assert.equal(planAlike(item, build, DEFAULTS, hasStat, 'guest'), null);
+  const ring = { inventoryId: 'Ring', name: 'Test Loop', typeLine: 'Ruby Ring', baseType: 'Ruby Ring', frameType: 2, explicitMods: ['+120 to maximum Life', '+35% to Fire Resistance', '+30% to Cold Resistance', '+20 to Strength', '+15% to Chaos Resistance'] };
+  const g = planAlike(parseItem(ring, GAMES.poe2, tables), build, DEFAULTS, hasStat, 'guest');
+  assert.ok(g && g.query.type === 'Ruby Ring' && queryCost(g.query) <= BUDGET.guest);
+  // вещь на нижних границах своих модов обязана проходить собственный порог
+  const gw = g.query.stats.find((x) => x.type === 'weight2');
+  assert.ok(gw.value.min > 0 && gw.filters.length >= 2);
 });

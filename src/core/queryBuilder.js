@@ -264,6 +264,48 @@ export function planRare(item, build, settings, hasStat, tier = 'auth', hasType 
   return { steps: trimSteps(steps, Math.max(1, max)), filters: F, prop: prop ? { text: prop.text, weight: prop.weight } : null, tier: guest ? 'guest' : 'auth' };
 }
 
+// Поиск аналогов по силе. Обычный запрос требует те же моды, а этот считает взвешенную сумму: каждый мод вещи
+// стоит столько очков, сколько весит для билда, и лот проходит, если набрал не меньше очков, чем сама вещь
+// на нижних границах своих тиров. Недостающий мод лот может покрыть избытком другого, поэтому находятся вещи
+// той же силы, которые продавцы оценили дешевле. Обязательными остаются только руны наследия, уровни умений
+// и итоговое свойство (урон в секунду или защита).
+const ALIKE_MIN_MODS = 2;
+export function planAlike(item, build, settings, hasStat, tier = 'auth', authBudget = BUDGET.auth) {
+  if (item.rarity === 'unique' || !item.category || !['weapon', 'armour', 'accessory'].includes(item.kind)) return null;
+  const guest = tier !== 'auth';
+  const budget = guest ? BUDGET.guest : authBudget;
+  const pct = settings.minRollPct;
+  const F = collectFilters(item, build, pct, hasStat);
+  const floorOf = (f) => (f.fixed ? 100 : Math.min(100, Math.max(pct, f.floorPct || 0)));
+  const must = F.filter((f) => f.must || f.fixed);
+  const pool = F.filter((f) => !must.includes(f) && f.ids.length >= 1 && f.value > 0 && !f.negated).sort((a, b) => b.weight - a.weight).slice(0, MAX_FILTERS);
+  // Гостю трейд пропускает только короткие запросы: вместо класса вещи берём точную базу (она дешевле) и
+  // обходимся без итогового свойства. Оружию без урона в секунду такой поиск не годится, его гостю не предлагаем.
+  if (guest && (item.martial || !item.baseType)) return null;
+  const prop = guest ? null : propCandidate(item, pct, false);
+  const make = (list) => {
+    const q = baseQuery(item, settings, pct, { byType: guest, noRarity: guest });
+    if (prop) q.filters = { ...(q.filters || {}), equipment_filters: { filters: prop.eq } };
+    const and = { type: 'and', filters: [] };
+    q.stats = [and];
+    for (const f of must) {
+      if (f.ids.length === 1) and.filters.push(statFilter(f.ids[0], f.value, floorOf(f), f.negated));
+      else q.stats.push({ type: 'count', value: { min: 1 }, filters: f.ids.map((id) => statFilter(id, f.value, floorOf(f), f.negated)) });
+    }
+    // вес стата: очки за единицу значения, чтобы вещь целиком набирала сумму весов своих модов
+    const ws = list.map((f) => ({ f, w: Math.max(0.01, Math.round(f.weight / f.value * 10000) / 100) }));
+    const min = Math.floor(ws.reduce((sum, x) => sum + x.w * x.f.value * floorOf(x.f) / 100, 0));
+    // у мода с несколькими вариантами стата на трейде в сумму идёт любой из них
+    q.stats.push({ type: 'weight2', value: { min }, filters: ws.flatMap((x) => x.f.ids.map((id) => ({ id, value: { weight: x.w } }))) });
+    return q;
+  };
+  for (let k = pool.length; k >= ALIKE_MIN_MODS; k--) {
+    const q = make(pool.slice(0, k));
+    if (queryCost(q) <= budget) return { query: q, used: k, total: pool.length };
+  }
+  return null;
+}
+
 // Шаблон мода уника из экономики poe.ninja: "(10-24)% increased ..." -> ключ и признак разброса.
 function uniqueTemplates(line) {
   const out = new Map();
