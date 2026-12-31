@@ -66,7 +66,7 @@
   function keyOf(slot) {
     const it = slot.item;
     if (slot.kind === 'gem') return `mb${hash(`gem|${it.title}`)}`;
-    return `mb${hash(JSON.stringify([slot.kind, it.slug || it.jewelSlug, !!it.isUnique, linesOf(it), it.poe2TradeRequest?.url || '', (slot.runes || []).map((r) => r && r.slug)]))}`;
+    return `mb${hash(JSON.stringify([slot.kind, it.slug || it.jewelSlug, !!it.isUnique, linesOf(it), (it.stats || []).map((x) => x && `${x.name}=${x.value}`), it.poe2TradeRequest?.url || '', (slot.runes || []).map((r) => r && r.slug)]))}`;
   }
 
   // Mobalytics сам строит ссылку на трейд: в ней лига, категория и статы с нижними границами.
@@ -105,14 +105,22 @@
     let name = ''; let base = '';
     if (unique) { name = it.name || q.name || title; base = slot.tip?.poe2BaseName || q.type || ''; }
     else base = it.name || q.type || (jewel ? title : '');
+    // Итоговая защита вещи: по ней броня ищется так же, как на poe.ninja (сумма защиты вместо локальных модов).
+    const num = (n) => { const st = (it.stats || []).find((x) => x && x.name === n); const v = st ? parseFloat(String(st.value).replace(/[^\d.]/g, '')) : NaN; return v > 0 ? v : undefined; };
+    const props = { armour: num('Armour'), evasion: num('Evasion Rating'), es: num('Energy Shield'), quality: num('Quality') };
+    const hasDef = !!(props.armour || props.evasion || props.es);
+    // Имена модов, которые Mobalytics подобрал при импорте. Это догадки сайта, оценщик сверяет их со значениями.
+    const ids = [...(it.prefixes || []), ...(it.suffixes || [])].map((p) => p && p.slug).filter((x) => typeof x === 'string' && x);
     return {
       id: uid, icon: it.iconURL, name, typeLine: base, baseType: base, frameType: unique ? 3 : 2,
       explicitMods: lines,
+      mods: !unique && ids.length ? { explicit: ids.map((id) => ({ id })) } : undefined,
+      pnpProps: hasDef ? props : undefined,
       // точных значений нет (самоцветы, вещи без описания): берём статы из запроса Mobalytics
       pnpStats: !unique && !lines.length ? stats : [],
       pnpCategory: q.filters?.type_filters?.filters?.category?.option || null,
       pnpSlug: unique ? null : (it.jewelSlug || it.slug || null),
-      pnpNoProps: true,
+      pnpNoProps: !hasDef,
       inventoryId: jewel ? 'PassiveJewels' : (/flask$/.test(it.itemClassSlug || '') ? 'Flask' : ''),
       corrupted: (it.modifiers || []).includes('Corrupted'),
       socketedItems: (slot.runes || []).filter((r) => r && r.slug).map((r) => ({ typeLine: titleCase(r.slug), frameType: 5 })),

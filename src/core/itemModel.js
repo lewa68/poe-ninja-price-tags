@@ -1,5 +1,6 @@
 // Разбор предмета из JSON poe.ninja (формат как у API GGG) в удобную модель.
 import { stripMarkup, scalarValue, normalizeLine, templateKey } from './statMatcher.js';
+import { tagsFor, classRank, inferTier } from './tiers.js';
 
 const MOD_SOURCES = [
   // поле, домены трейда по очереди, метка источника
@@ -116,27 +117,30 @@ export function applyBoundRunes(item, isBound, tables) {
 // какую долю от её значения составляет нижняя граница тира (floorPct) и какой это тир по счёту.
 // Доля, а не само число: качество и катализаторы раздувают значение на вещи, а граница тира дана без них.
 const TIER_GROUPS = ['explicit', 'fractured', 'desecrated', 'crafted'];
-function tierLines(d, tiers) {
+function tierLines(d, tiers, tags) {
   const acc = new Map();
   if (!tiers || !d.mods || typeof d.mods !== 'object') return acc;
   for (const grp of TIER_GROUPS) {
     for (const mm of d.mods[grp] || []) {
-      const t = mm && tiers.m[mm.id];
+      const t = mm && mm.stats && tiers.m[mm.id];
       if (!t) continue;
-      const [rank, count, stats, lines] = t;
+      const [, , stats, lines] = t;
+      const cr = classRank(tiers, mm.id, tags);
       for (const line of lines) {
         if (line.length < 2) continue;
         let act = 0; let fl = 0; let ok = true;
         for (const si of line.slice(1)) {
-          const st = stats[si]; const a = mm.stats?.[st[0]];
+          const st = stats[si]; let a = mm.stats?.[st[0]];
           if (typeof a !== 'number' || a <= 0 || st[1] <= 0) { ok = false; break; }
+          // число может прийти уже пересчитанным в единицы текста (в секунду вместо минуты): возвращаем к единицам таблицы
+          if (st[3] && a < st[1] / 2 && a * st[3] <= st[2] * 1.5) a *= st[3];
           act += a; fl += Math.min(st[1], a);
         }
         if (!ok || act <= 0) continue;
         const k = `${grp}|${tiers.k[line[0]]}`;
         const e = acc.get(k) || { act: 0, fl: 0, rank: Infinity, count: 1 };
         e.act += act; e.fl += fl;
-        if (rank < e.rank) { e.rank = rank; e.count = count; }
+        if (cr.rank < e.rank) { e.rank = cr.rank; e.count = cr.count; }
         acc.set(k, e);
       }
     }
@@ -157,6 +161,7 @@ export function parseItem(d, game, tables) {
   const P = game.prop;
   const rarity = rarityOf(d);
   const props = parseProps(d, P);
+  if (d.pnpProps) Object.assign(props, d.pnpProps); // источник отдаёт свойства готовыми числами
   const inv = d.inventoryId || '';
   const tagsText = stripMarkup(d.properties?.[0]?.name || '');
 
@@ -189,7 +194,12 @@ export function parseItem(d, game, tables) {
   const preferLocal = kind === 'armour' || martial || (noProps && kind === 'weapon');
 
   const mods = [];
-  const tierMap = kind !== 'currency' && kind !== 'gem' && rarity !== 'unique' ? tierLines(d, tables.tiers) : new Map();
+  const tiered = kind !== 'currency' && kind !== 'gem' && rarity !== 'unique' && !!tables.tiers;
+  const tags = tiered ? tagsFor(category, props) : null;
+  const tierMap = tiered ? tierLines(d, tables.tiers, tags) : new Map();
+  // Источник без выпавших чисел по каждому моду (Mobalytics): тир определяем по значению строки.
+  const byValue = tiered && !tierMap.size;
+  const prefer = byValue ? new Set(TIER_GROUPS.flatMap((g) => (d.mods?.[g] || []).map((x) => x && x.id).filter(Boolean))) : null;
   if (kind !== 'currency' && kind !== 'gem') {
     for (const [field, domains, source] of MOD_SOURCES) {
       for (const line of d[field] || []) {
@@ -207,6 +217,13 @@ export function parseItem(d, game, tables) {
           const enTpl = enIndex.textOf(m.ids[0]);
           const ti = tierMap.get(`${source}|${enTpl ? templateKey(enTpl) : m.key}`) || tierMap.get(`${source}|${m.key}`);
           if (ti) { mod.floorPct = Math.min(100, 100 * ti.fl / ti.act); mod.tier = ti.rank + 1; mod.tiers = ti.count; }
+        } else if (m && byValue && source === 'explicit' && m.values.length && !m.negated) {
+          const enTpl = enIndex.textOf(m.ids[0]);
+          const ti = (enTpl && inferTier(tables.tiers, templateKey(enTpl), m.values, tags, prefer)) || inferTier(tables.tiers, m.key, m.values, tags, prefer);
+          if (ti) {
+            mod.floorPct = Math.min(100, 100 * ti.fl / ti.act);
+            if (ti.rank !== undefined) { mod.tier = ti.rank + 1; mod.tiers = ti.count; }
+          }
         }
         mods.push(mod);
       }

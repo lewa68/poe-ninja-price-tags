@@ -74,7 +74,7 @@ export class Pricer {
   cacheKey(item, c) {
     const s = c.settings;
     const sig = {
-      v: 8, g: this.game.id, l: c.league, tl: c.tradeLang, st: s.status, p: s.minRollPct, ms: s.maxSteps, ru: s.refineUniques,
+      v: 9, g: this.game.id, l: c.league, tl: c.tradeLang, st: s.status, p: s.minRollPct, ms: s.maxSteps, ru: s.refineUniques,
       k: item.kind, r: item.rarity, n: item.rarity === 'unique' ? item.name : '', b: item.baseType, c: item.category,
       pr: [item.props.armour, item.props.evasion, item.props.es, item.props.block, Math.round(item.props.dps || 0), Math.round(item.props.pdps || 0), item.props.spirit],
       m: item.mods.map((m) => `${m.ids[0] || m.text}:${m.values.join('/')}`).sort(),

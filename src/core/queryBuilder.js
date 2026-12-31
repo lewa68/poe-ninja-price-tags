@@ -70,6 +70,7 @@ export function collectFilters(item, build, pct, hasStat) {
       const lowSum = twin.value * Math.max(pct, twin.floorPct || 0) + m.value * Math.max(pct, m.floorPct || 0);
       twin.value += m.value; twin.text += ` + ${m.text}`; twin.weight = Math.max(twin.weight, weight);
       twin.floorPct = twin.value ? lowSum / twin.value : twin.floorPct;
+      if (m.tier && (!twin.tier || m.tier < twin.tier)) { twin.tier = m.tier; twin.tiers = m.tiers; } // подписываем лучший из сложенных тиров
       continue;
     }
     out.push({ ids: m.ids, value: m.value, negated: m.negated, weight, text: m.text, source: m.source, fixed: m.fixed, must: !!m.must, floorPct: m.floorPct, tier: m.tier, tiers: m.tiers });
