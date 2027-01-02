@@ -44,7 +44,7 @@ test('лук с руной наследия: руна в каждом запро
     assert.match(plan.prop.text, /^DPS 379/); // физика и стихии вместе: общий урон
   }
   const auth = planRare(item, build, DEFAULTS, (id) => idx.byId.has(id), 'auth', () => true);
-  assert.deepEqual(auth.steps[0].query.filters.equipment_filters.filters, { dps: { min: 257 } });
+  assert.deepEqual(auth.steps[0].query.filters.equipment_filters.filters, { dps: { min: 272 } });
   // чистое оружие ищется по своему типу урона
   const pure = (props) => planRare({ ...item, props: { ...item.props, ...props } }, build, DEFAULTS, (id) => idx.byId.has(id), 'auth', () => true).prop.text;
   assert.match(pure({ pdps: 400, edps: 20, dps: 420 }), /^Physical DPS 400/);
@@ -97,4 +97,18 @@ test('аналоги по силе: руна и уровни умений обя
   // вещь на нижних границах своих модов обязана проходить собственный порог
   const gw = g.query.stats.find((x) => x.type === 'weight2');
   assert.ok(gw.value.min > 0 && gw.filters.length >= 2);
+});
+
+test('аналоги для цены: два главных мода обязательны и всё равно входят в сумму', { skip: !have }, () => {
+  const idx = new StatIndex(JSON.parse(fs.readFileSync(STATS, 'utf8')).result);
+  const ring = { inventoryId: 'Ring', name: 'Test Loop', typeLine: 'Ruby Ring', baseType: 'Ruby Ring', frameType: 2, explicitMods: ['+120 to maximum Life', '+35% to Fire Resistance', '+30% to Cold Resistance', '+20 to Strength', '+15% to Chaos Resistance', '25% increased Rarity of Items found'] };
+  const item = parseItem(ring, GAMES.poe2, { dataIndex: idx, enIndex: idx, categories: new Map() });
+  const hasStat = (id) => idx.byId.has(id);
+  const loose = planAlike(item, buildProfile(null), DEFAULTS, hasStat, 'auth');
+  const tight = planAlike(item, buildProfile(null), DEFAULTS, hasStat, 'auth', BUDGET.auth, 2);
+  const and = (q) => q.stats.find((g) => g.type === 'and').filters;
+  assert.equal(and(loose.query).length, 0); assert.equal(and(tight.query).length, 2);
+  const w = tight.query.stats.find((g) => g.type === 'weight2');
+  for (const f of and(tight.query)) assert.ok(w.filters.some((x) => x.id === f.id) && f.value.min > 0);
+  assert.equal(w.value.min, loose.query.stats.find((g) => g.type === 'weight2').value.min);
 });

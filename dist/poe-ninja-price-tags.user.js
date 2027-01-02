@@ -2,7 +2,7 @@
 // @name         poe.ninja Price Tags
 // @name:ru      poe.ninja Price Tags: цены на предметы в билдах poe.ninja и Mobalytics
 // @namespace    https://github.com/lewa68/poe-ninja-price-tags
-// @version      0.7.0
+// @version      0.8.0
 // @description  Price tags on items in poe.ninja and Mobalytics builds (PoE 2): trade listings plus the poe.ninja economy.
 // @description:ru Ценники на предметах в билдах poe.ninja и Mobalytics (PoE 2): лоты трейда и экономика poe.ninja.
 // @author       lewa68
@@ -158,7 +158,7 @@
         return page;
       },
       sendMessage: async (msg) => messageHandler(msg),
-      getManifest: () => ({ name: "poe.ninja Price Tags", version: true ? "0.7.0" : "0.0.0" })
+      getManifest: () => ({ name: "poe.ninja Price Tags", version: true ? "0.8.0" : "0.0.0" })
     },
     storage: {
       sync: {
@@ -1864,7 +1864,7 @@
     if (noProps && kind === "weapon" && rarity !== "unique" && !martial && tables.tiers?.b) {
       const w = calcWeapon(tables.tiers, baseType, category, mods, d.pnpQuality || 0, runes.map((r) => r.name));
       if (w) {
-        Object.assign(props, w.props);
+        Object.assign(props, w.props, { quality: d.pnpQuality || 0 });
         martial = true;
         for (const m of w.used) m.inProps = true;
       }
@@ -1994,8 +1994,153 @@
     return Math.round(w * 100) / 100;
   }
 
+  // src/core/similarity.js
+  var CAP = 1.15;
+  var MUST_CAP = 10;
+  var power = (w) => {
+    const x = Math.min(w, MUST_CAP);
+    return x * x;
+  };
+  var MARGIN = 0.03;
+  var BAIT = 0.2;
+  var EXPLICIT_LIKE = /* @__PURE__ */ new Set(["explicit", "fractured", "desecrated", "crafted"]);
+  var NUM = /-?\d+(?:\.\d+)?/g;
+  var FIELDS = ["explicitMods", "fracturedMods", "desecratedMods", "craftedMods", "implicitMods", "runeMods", "enchantMods"];
+  var EXTRA_MAX = 0.2;
+  var MIN_EXTRA_W = 1.5;
+  function statKey(id) {
+    const m = /^(?:stat\.)?([a-z]+)\.(.+)$/.exec(String(id || ""));
+    if (!m) return String(id || "");
+    return `${EXPLICIT_LIKE.has(m[1]) ? "e" : m[1]}:${m[2]}`;
+  }
+  function lineValue(text) {
+    const nums = (stripMarkup(String(text || "")).match(NUM) || []).map(Number);
+    if (!nums.length) return null;
+    return nums.length === 2 ? (Math.abs(nums[0]) + Math.abs(nums[1])) / 2 : Math.abs(nums[0]);
+  }
+  function lotStats(lotItem, enText, resParts2) {
+    const byKey = /* @__PURE__ */ new Map();
+    let ele = 0;
+    let chaos = 0;
+    const lines = [];
+    for (const field of FIELDS) {
+      for (const line of lotItem?.[field] || []) {
+        if (!line || typeof line !== "object" || !line.hash) continue;
+        const id = String(line.hash).replace(/^stat\./, "");
+        const v = lineValue(line.description);
+        const k = statKey(id);
+        const en = enText?.(id) || "";
+        byKey.set(k, (byKey.get(k) || 0) + (v === null ? 1 : v));
+        const r = v !== null && resParts2 ? resParts2(en, v) : { ele: 0, chaos: 0 };
+        ele += r.ele;
+        chaos += r.chaos;
+        lines.push({ key: k, domain: id.split(".")[0], en, res: r.ele > 0 ? "ele" : r.chaos > 0 ? "chaos" : null });
+      }
+    }
+    return lines.length ? { byKey, ele, chaos, lines } : null;
+  }
+  function lotCompare(lot, filters, prop, stats, weightOf = null) {
+    let sum = 0;
+    let total = 0;
+    const own = /* @__PURE__ */ new Set();
+    const pseudo = /* @__PURE__ */ new Set();
+    for (const f of filters) {
+      const w = power(f.weight);
+      let v = 0;
+      let present = false;
+      if (f.pseudo === "ele") {
+        v = stats.ele;
+        present = v > 0;
+        pseudo.add("ele");
+      } else if (f.pseudo === "chaos") {
+        v = stats.chaos;
+        present = v > 0;
+        pseudo.add("chaos");
+      } else for (const k of new Set(f.ids.map(statKey))) {
+        own.add(k);
+        if (stats.byKey.has(k)) {
+          v += stats.byKey.get(k);
+          present = true;
+        }
+      }
+      let r = 0;
+      if (present) r = f.negated || !(f.value > 0) ? 1 : Math.min(v / f.value, CAP);
+      sum += w * r;
+      total += w;
+    }
+    let extra = 0;
+    if (prop?.target) {
+      const ext = lot?.item?.extended || {};
+      const keys = Object.keys(prop.target).filter((k) => prop.target[k] > 0);
+      if (keys.length) {
+        const raw = keys.reduce((s, k) => s + (Number(ext[k]) || 0) / prop.target[k], 0) / keys.length;
+        sum += power(prop.weight) * Math.min(raw, CAP);
+        total += power(prop.weight);
+        if (raw > 1.25) extra += power(prop.weight) * (raw - 1);
+      }
+    }
+    if (weightOf) {
+      for (const l of stats.lines || []) {
+        if (l.domain === "rune" || l.domain === "enchant" || own.has(l.key)) continue;
+        if (l.res && pseudo.has(l.res)) continue;
+        const w = (weightOf(l.en) || 0) * (l.domain === "implicit" ? 0.5 : 1);
+        if (w >= MIN_EXTRA_W) extra += power(w);
+      }
+    }
+    return { score: total > 0 ? sum / total : null, extra: total > 0 ? extra / total : 0 };
+  }
+  function scoreTarget(filters, prop, pct) {
+    let sum = 0;
+    let total = 0;
+    for (const f of filters) {
+      const w = power(f.weight);
+      const floor = f.fixed || f.negated ? 100 : Math.min(100, Math.max(pct, f.floorPct || 0));
+      sum += w * floor / 100;
+      total += w;
+    }
+    if (prop?.target && Object.keys(prop.target).length) {
+      sum += power(prop.weight) * (prop.floor ?? pct / 100);
+      total += power(prop.weight);
+    }
+    return total > 0 ? sum / total - MARGIN : 0;
+  }
+  function estimate(rows, target, itemCorrupted) {
+    const priced = rows.filter((r) => r.value !== null && r.value !== void 0).sort((a, b) => a.value - b.value);
+    if (!priced.length) return null;
+    const mid = priced[Math.floor((priced.length - 1) / 2)].value;
+    const out = { min: priced[0].value, median: mid, rows: priced.slice(0, 8) };
+    const scored = priced.filter((r) => r.score !== null && r.score !== void 0);
+    if (!scored.length) {
+      const floor2 = priced.find((r) => r.value >= mid * BAIT) || priced[0];
+      return { ...out, value: floor2.value, comparable: null, similar: null, bound: false };
+    }
+    const ok = scored.filter((r) => r.score >= target && (itemCorrupted || !r.corrupted));
+    if (ok.length) {
+      const perSeller = [];
+      const seen = /* @__PURE__ */ new Set();
+      for (const r of ok) {
+        const a = r.account || `?${perSeller.length}`;
+        if (!seen.has(a)) {
+          seen.add(a);
+          perSeller.push(r);
+        }
+      }
+      const m = perSeller[Math.floor((perSeller.length - 1) / 2)].value;
+      const pick = perSeller.length >= 4 ? perSeller.find((r) => r.value >= m * BAIT) || perSeller[0] : perSeller[0];
+      return { ...out, value: pick.value, comparable: ok.length, similar: Math.max(...ok.map((r) => r.score)), bound: false, rows: ok.slice(0, 8) };
+    }
+    const worse = scored.filter((r) => (r.extra || 0) <= EXTRA_MAX);
+    if (worse.length) {
+      const best = Math.max(...worse.map((r) => r.score));
+      const near = worse.filter((r) => r.score >= best - 0.05);
+      return { ...out, value: near[0].value, comparable: 0, similar: best, bound: true, grounded: true };
+    }
+    const floor = priced.find((r) => r.value >= mid * BAIT) || priced[0];
+    return { ...out, value: floor.value, comparable: 0, similar: floor.score ?? null, bound: true, grounded: false };
+  }
+
   // src/core/queryBuilder.js
-  var PROP_SLACK = 0.85;
+  var PROP_SLACK = 0.9;
   var MIN_WEIGHT = 1.5;
   var MAX_FILTERS = 9;
   var MUST_WEIGHT = 100;
@@ -2156,15 +2301,40 @@
     if (steps.length <= max) return steps;
     return [...steps.slice(0, max - 1), steps[steps.length - 1]];
   }
+  function tradeProps(p = {}) {
+    const q = p.quality || 0;
+    const k = q < 20 ? 1.2 / (1 + q / 100) : 1;
+    const pd = (p.pdps || 0) * k;
+    const ed = p.edps || 0;
+    const cd = (p.chaos || 0) * (p.aps || 0);
+    const total = p.aps ? pd + ed + cd : p.dps || 0;
+    return { armour: (p.armour || 0) * k, evasion: (p.evasion || 0) * k, es: (p.es || 0) * k, block: p.block || 0, spirit: p.spirit || 0, pdps: pd, edps: ed, dps: total };
+  }
+  function resParts(en, value) {
+    const t = String(en || "").replace(/\s*\(Local\)\s*$/i, "");
+    if (RES_RE.fire.test(t) || RES_RE.cold.test(t) || RES_RE.lightning.test(t)) return { ele: value, chaos: 0 };
+    if (RES_RE.all.test(t)) return { ele: value * 3, chaos: 0 };
+    if (RES_RE.chaos.test(t)) return { ele: 0, chaos: value };
+    const h = t.match(RES_RE.hybrid);
+    if (!h) return { ele: 0, chaos: 0 };
+    const out = { ele: 0, chaos: 0 };
+    for (const part of [h[1], h[2]]) {
+      if (part.toLowerCase() === "chaos") out.chaos += value;
+      else out.ele += value;
+    }
+    return out;
+  }
   function propCandidate(item, pct, lean) {
-    const p = item.props || {};
+    const p = tradeProps(item.props);
     const k = pct / 100 * PROP_SLACK;
     const eq = {};
+    const target = {};
     let weight = 0;
     let text = "";
     if (item.kind === "armour") {
       const defs = [["ar", p.armour, "Armour"], ["ev", p.evasion, "Evasion"], ["es", p.es, "Energy Shield"]].filter((d) => d[1]).sort((a, b) => b[1] - a[1]);
       for (const [id, v] of lean ? defs.slice(0, 1) : defs) eq[id] = { min: Math.floor(v * k) };
+      for (const [id, v] of defs) target[id] = v;
       if (p.block && !lean) eq.block = { min: Math.floor(p.block * k) };
       if (defs.length) {
         weight = 6.5;
@@ -2178,9 +2348,11 @@
       if (total > 0 && minor < total * MIXED_SHARE) {
         const phys = pd >= ed;
         eq[phys ? "pdps" : "edps"] = { min: Math.floor((phys ? pd : ed) * k) };
+        target[phys ? "pdps" : "edps"] = phys ? pd : ed;
         text = `${phys ? "Physical" : "Elemental"} DPS ${Math.round(phys ? pd : ed)}`;
       } else if (total > 0) {
         eq.dps = { min: Math.floor(total * k) };
+        target.dps = total;
         text = `DPS ${Math.round(total)}`;
       }
       weight = 9.5;
@@ -2192,7 +2364,7 @@
         text = `Spirit ${p.spirit}`;
       }
     }
-    return Object.keys(eq).length ? { prop: true, eq, weight, text, ids: [] } : null;
+    return Object.keys(eq).length ? { prop: true, eq, target, floor: k, weight, text, ids: [] } : null;
   }
   function planRare(item, build2, settings, hasStat, tier = "auth", hasType = null, authBudget = BUDGET.auth) {
     const pct = settings.minRollPct;
@@ -2271,10 +2443,10 @@
     if (must.length) add(make({ byType: onlyType, noRarity: guest }, must), { used: must.length });
     if (!prop && !must.length && (!n || item.kind === "flask")) add(make({ byType: onlyType || item.kind === "flask", noRarity: guest }, []), { used: 0, propsOnly: true });
     const max = item.kind === "flask" ? Math.min(2, settings.maxSteps) : settings.maxSteps;
-    return { steps: trimSteps(steps, Math.max(1, max)), filters: F, prop: prop ? { text: prop.text, weight: prop.weight } : null, tier: guest ? "guest" : "auth" };
+    return { steps: trimSteps(steps, Math.max(1, max)), filters: F, prop: prop ? { text: prop.text, weight: prop.weight, target: prop.target, floor: prop.floor } : null, tier: guest ? "guest" : "auth" };
   }
   var ALIKE_MIN_MODS = 2;
-  function planAlike(item, build2, settings, hasStat, tier = "auth", authBudget = BUDGET.auth) {
+  function planAlike(item, build2, settings, hasStat, tier = "auth", authBudget = BUDGET.auth, core = 0) {
     if (item.rarity === "unique" || !item.category || !["weapon", "armour", "accessory"].includes(item.kind)) return null;
     const guest = tier !== "auth";
     const budget = guest ? BUDGET.guest : authBudget;
@@ -2290,11 +2462,11 @@
       if (prop) q.filters = { ...q.filters || {}, equipment_filters: { filters: prop.eq } };
       const and = { type: "and", filters: [] };
       q.stats = [and];
-      for (const f of must) {
+      for (const f of [...must, ...list.slice(0, core)]) {
         if (f.ids.length === 1) and.filters.push(statFilter(f.ids[0], f.value, floorOf(f), f.negated));
         else q.stats.push({ type: "count", value: { min: 1 }, filters: f.ids.map((id) => statFilter(id, f.value, floorOf(f), f.negated)) });
       }
-      const ws = list.map((f) => ({ f, w: Math.max(0.01, Math.round(f.weight / f.value * 1e4) / 100) }));
+      const ws = list.map((f) => ({ f, w: Math.max(0.01, Math.round(power(f.weight) / f.value * 1e3) / 100) }));
       const min = Math.floor(ws.reduce((sum, x) => sum + x.w * x.f.value * floorOf(x.f) / 100, 0));
       q.stats.push({ type: "weight2", value: { min }, filters: ws.flatMap((x) => x.f.ids.map((id) => ({ id, value: { weight: x.w } }))) });
       return q;
@@ -2374,7 +2546,7 @@
     return (h2 >>> 0).toString(36) + (h1 >>> 0).toString(36);
   }
   var MIN_LISTINGS = 3;
-  var FEW_LISTINGS = 6;
+  var FEW_LISTINGS = 12;
   var REFINE_UNIQUE_MIN = 1;
   var dataLangIsEn = (c) => c.dataLang === "en";
   var hasCyr = (s) => /[А-Яа-яЁё]/.test(String(s || ""));
@@ -2382,20 +2554,25 @@
     const sample = [d.typeLine, d.baseType, ...(d.explicitMods || []).slice(0, 3), ...(d.implicitMods || []).slice(0, 1)].join(" ");
     return hasCyr(sample) ? "ru" : "en";
   }
-  function summarize(listings, rates) {
+  var ALIKE_CORE = 2;
+  var STALE_HOURS = 72;
+  var MORE_LOTS_AFTER = 10;
+  function summarize(listings, rates, cmp = null) {
     const rows = [];
     for (const l of listings) {
       const p = l?.listing?.price;
       if (!p) continue;
       const v = toPrimary(p, rates);
       if (v === null) continue;
-      rows.push({ amount: p.amount, currency: p.currency, value: v });
+      let score = null;
+      let extra = 0;
+      if (cmp) {
+        const st = lotStats(l.item, cmp.enText, resParts);
+        if (st) ({ score, extra } = lotCompare(l, cmp.filters, cmp.prop, st, cmp.weightOf));
+      }
+      rows.push({ amount: p.amount, currency: p.currency, value: v, score, extra, account: l.listing?.account?.name || null, corrupted: !!l.item?.corrupted });
     }
-    rows.sort((a, b) => a.value - b.value);
-    if (!rows.length) return null;
-    const mid = rows[Math.floor((rows.length - 1) / 2)].value;
-    const floor = rows.find((r) => r.value >= mid * 0.2) || rows[0];
-    return { value: floor.value, min: rows[0].value, median: mid, rows: rows.slice(0, 8) };
+    return estimate(rows, cmp ? cmp.target : 0, cmp ? cmp.corrupted : true);
   }
   var Pricer = class {
     constructor(game, env, trade, economy, getSettings) {
@@ -2430,7 +2607,7 @@
     cacheKey(item, c) {
       const s = c.settings;
       const sig = {
-        v: 11,
+        v: 13,
         g: this.game.id,
         l: c.league,
         tl: c.tradeLang,
@@ -2509,8 +2686,10 @@
         const budget = Math.min(BUDGET.auth, this.trade.authBudget ?? BUDGET.auth);
         if (item.rarity !== "unique") {
           const hasType = c.tables.types ? (n) => c.tables.types.has(n) : null;
-          const plan3 = planRare(item, build2, c.settings, hasStat, tier2, hasType, budget);
-          if (tier2 === "auth" && plan3.steps.length < 2 && plan3.filters.length) return planRare(item, build2, c.settings, hasStat, "guest", hasType);
+          let plan3 = planRare(item, build2, c.settings, hasStat, tier2, hasType, budget);
+          if (tier2 === "auth" && plan3.steps.length < 2 && plan3.filters.length) plan3 = planRare(item, build2, c.settings, hasStat, "guest", hasType);
+          plan3.weightOf = (en) => modWeight(String(en || "").replace(/\s*\(Local\)\s*$/i, ""), build2);
+          if ((plan3.tier || tier2) === "auth") plan3.alike = planAlike(item, build2, c.settings, hasStat, "auth", budget, ALIKE_CORE);
           return plan3;
         }
         const plan2 = planUnique(item, build2, c.settings, hasStat, ninja, tier2, budget);
@@ -2523,10 +2702,14 @@
       let tier = this.trade.tier();
       let plan = makePlan(tier);
       base.mods = [...plan.filters.map((f) => ({ text: f.tier ? `${f.text} (T${f.tier})` : f.text, weight: f.weight })), ...plan.prop ? [plan.prop] : []].sort((a, b) => b.weight - a.weight);
-      if (item.rarity !== "unique") {
-        const alike = planAlike(item, build2, c.settings, hasStat, tier, Math.min(BUDGET.auth, this.trade.authBudget ?? BUDGET.auth));
-        if (alike) base.alike = await this.trade.pageUrl(alike.query, c.league, c.dataLang, c.tradeLang).catch(() => null);
-      }
+      const altOf = async (p, t) => {
+        if (item.rarity === "unique") return {};
+        const url = (q) => this.trade.pageUrl(q, c.league, c.dataLang, c.tradeLang).catch(() => null);
+        const alike = planAlike(item, build2, c.settings, hasStat, t, Math.min(BUDGET.auth, this.trade.authBudget ?? BUDGET.auth));
+        p.links = { same: p.steps[0] ? await url(p.steps[0].query) : null, alike: alike ? await url(alike.query) : null };
+        return p.links.alike ? { alt: p.links.alike, altKind: "alike" } : {};
+      };
+      Object.assign(base, await altOf(plan, tier));
       const preliminary = ninja ? { ...base, status: plan.steps.length ? "pending" : "done", source: "ninja", value: ninja.value } : null;
       if (preliminary) {
         const q = { status: { option: c.settings.status }, name: item.name, ...item.baseType ? { type: item.baseType } : {}, stats: [{ type: "and", filters: [] }] };
@@ -2540,14 +2723,17 @@
       };
       const cached = await fresh(tier) || (tier === "auth" && this.trade.loggedIn !== true ? await fresh("guest") : null);
       if (cached) return { result: { ...base, ...cached, uid: item.uid, augments, cached: true } };
-      const priority = item.rarity === "unique" ? 20 : item.kind === "flask" ? 3 : item.kind === "jewel" ? 2 : 1;
+      const old = await this.env.storage.get(keyOf(tier)).catch(() => null);
+      const stale = old && old.data?.value !== void 0 && this.env.now() - old.ts < STALE_HOURS * 3600 * 1e3 ? old : null;
+      const priority = (item.rarity === "unique" ? 20 : item.kind === "flask" ? 3 : item.kind === "jewel" ? 2 : 1) + (stale ? 40 : 0);
       let st = null;
-      const begin = () => ({ lo: 0, hi: plan.steps.length - 1, best: null, weak: null, probes: 0, lastQuery: null, lastErr: null });
+      const begin = () => ({ lo: 0, hi: plan.steps.length - 1, best: null, weak: null, probes: 0, lastQuery: null, lastErr: null, alikeDone: false, alikeRes: null });
       const run = async (onProgress) => {
         if (this.trade.tier() !== tier) {
           tier = this.trade.tier();
           plan = makePlan(tier);
           st = null;
+          Object.assign(base, { alt: void 0, altKind: void 0 }, await altOf(plan, tier));
         }
         if (!st) {
           const hit = await fresh(tier);
@@ -2560,6 +2746,7 @@
           tier = "guest";
           plan = makePlan(tier);
           st = begin();
+          Object.assign(base, { alt: void 0, altKind: void 0 }, await altOf(plan, tier));
           res = await this.advance(item, plan, st, c, base, ninja, onProgress, tier);
         }
         if (res.more) return res;
@@ -2570,7 +2757,8 @@
         }
         return res;
       };
-      return { result: preliminary || { ...base, status: "queued" }, task: { key: keyOf(tier), priority, run } };
+      const shown = preliminary || (stale ? { ...base, ...stale.data, uid: item.uid, augments, status: "pending", stale: true } : { ...base, status: "queued" });
+      return { result: shown, task: { key: keyOf(tier), priority, run } };
     }
     // Делает один поиск и либо отдаёт окончательный ответ, либо { more: true, partial } — то, что уже можно показать.
     // Шаги идут от строгого к мягкому, поэтому самый строгий шаг с лотами ищем делением пополам.
@@ -2578,15 +2766,31 @@
       const ex = await this.economy.exchange(c.league);
       const steps = plan.steps;
       const maxProbes = Math.max(1, Math.ceil(Math.log2(steps.length + 1)));
+      const cmp = item.rarity !== "unique" && plan.filters?.length ? {
+        filters: plan.filters,
+        prop: plan.prop,
+        target: scoreTarget(plan.filters, plan.prop, c.settings.minRollPct),
+        enText: (id) => c.tables.enIndex.textOf(id),
+        corrupted: !!item.corrupted,
+        weightOf: plan.weightOf || null
+      } : null;
       const price = async (pick) => {
         if (pick.res !== void 0) return pick.res;
         const { i, s, found } = pick;
         onProgress?.({ stage: "fetch", step: Math.min(st.probes, maxProbes), of: maxProbes });
-        const listings = await this.trade.fetchListings(found.result, found.id, c.tradeLang);
-        const sum = summarize(listings, ex.rates);
+        let listings = await this.trade.fetchListings(found.result, found.id, c.tradeLang);
+        let sum = summarize(listings, ex.rates, cmp);
+        if (sum && sum.comparable === 0 && found.result.length > MORE_LOTS_AFTER) {
+          const more = await this.trade.fetchListings(found.result.slice(MORE_LOTS_AFTER, MORE_LOTS_AFTER * 2), found.id, c.tradeLang).catch(() => []);
+          if (more.length) {
+            listings = [...listings, ...more];
+            sum = summarize(listings, ex.rates, cmp);
+          }
+        }
         const sample = listings.find((l) => l?.item?.baseType)?.item;
         const known = sample ? { type: sample.baseType, name: s.query.name && sample.name ? sample.name : void 0 } : null;
         const link2 = await this.trade.pageUrl(s.query, c.league, c.dataLang, c.tradeLang, known, found.id).catch(() => null);
+        const scored = !!sum && sum.comparable !== null;
         pick.res = sum ? {
           ...base,
           status: "done",
@@ -2596,19 +2800,49 @@
           median: sum.median,
           rows: sum.rows,
           total: found.total,
-          step: i + 1,
+          step: s.alike ? 1 : i + 1,
           steps: steps.length,
           used: s.used,
           of: s.total,
-          relaxed: i > 0 || s.used < s.total,
-          propsOnly: !!s.propsOnly,
+          // со сверкой лотов цена точная, когда нашлись сравнимые; без сверки остаётся прежнее правило
+          relaxed: scored ? sum.bound : i > 0 || s.used < s.total,
+          comparable: sum.comparable,
+          checked: scored ? listings.length : void 0,
+          similar: sum.similar,
+          grounded: sum.grounded,
+          propsOnly: !!s.propsOnly && !(scored && !sum.bound),
           nameOnly: !!s.nameOnly,
+          byPower: !!s.alike,
           link: link2,
           tier,
-          thin: found.total < MIN_LISTINGS
+          thin: scored && !sum.bound ? sum.comparable < 2 : found.total < MIN_LISTINGS,
+          ...s.alike && plan.links?.same ? { alt: plan.links.same, altKind: "same" } : {}
         } : null;
         return pick.res;
       };
+      if (plan.alike && !st.alikeDone) {
+        st.alikeDone = true;
+        st.probes++;
+        st.lastQuery = plan.alike.query;
+        onProgress?.({ stage: "search", step: 1, of: maxProbes });
+        let found = null;
+        try {
+          found = await this.trade.search(c.league, plan.alike.query, c.dataLang);
+        } catch (e) {
+          if (!(e instanceof TradeError) || e.kind !== "query") throw e;
+          if (tier === "auth" && /too complex/i.test(e.message)) return { tooComplex: true, cost: queryCost(plan.alike.query) };
+          st.lastErr = e;
+        }
+        if (found?.result?.length) {
+          const res = await price({ i: 0, s: { query: plan.alike.query, used: plan.alike.used, total: plan.alike.total, alike: true }, found });
+          if (res && !res.relaxed) return res;
+          st.alikeRes = res && res.grounded ? res : null;
+        } else if (found) {
+          st.lo = Math.min(1, steps.length);
+        }
+        if (st.lo <= st.hi) return { more: true, partial: st.alikeRes };
+        if (st.alikeRes) return st.alikeRes;
+      }
       if (st.lo <= st.hi) {
         const i = st.lo + st.hi >> 1;
         const s = steps[i];
@@ -2638,8 +2872,14 @@
       for (const pick of [st.best, st.weak]) {
         if (!pick) continue;
         const res = await price(pick);
-        if (res) return res;
+        if (!res) continue;
+        if (st.alikeRes && res.relaxed) {
+          const d = (st.alikeRes.similar || 0) - (res.similar || 0);
+          if (!res.grounded || d > 0.03 || d >= -0.03 && st.alikeRes.value < res.value) return st.alikeRes;
+        }
+        return res;
       }
+      if (st.alikeRes) return st.alikeRes;
       const link = st.lastQuery ? await this.trade.pageUrl(st.lastQuery, c.league, c.dataLang, c.tradeLang).catch(() => null) : null;
       if (ninja) {
         const q = { status: { option: c.settings.status }, name: item.name, ...item.baseType ? { type: item.baseType } : {}, stats: [{ type: "and", filters: [] }] };
@@ -2710,6 +2950,7 @@
     }
     // Очерёдность задачи: то, что не на виду (другие пресеты билда), идёт после всего видимого.
     rank(t) {
+      if (t.boost) return -1;
       for (const [port, uids] of t.subs) {
         const f = this.focus.get(port);
         if (!f) return t.priority;
@@ -2836,6 +3077,8 @@
         } else if (msg.type === "focus") {
           if (Array.isArray(msg.uids)) this.focus.set(port, new Set(msg.uids));
           else this.focus.delete(port);
+        } else if (msg.type === "boost") {
+          for (const t of this.tasks.values()) if (t.subs.get(port)?.has(msg.uid)) t.boost = true;
         } else if (msg.type === "userSearch") {
           try {
             this.engine(msg.game || "poe2").trade.limiters.search.note(1);
@@ -3112,7 +3355,7 @@
   var ui_default = ':root { color-scheme: dark; }\n* { box-sizing: border-box; }\nbody { margin: 0; background: #0c0f14; color: #d9dde3; font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }\nmain { max-width: 720px; margin: 0 auto; padding: 32px 24px 64px; }\nh1 { font-size: 22px; margin: 0 0 4px; color: #fff; }\nh2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: #9aa4b1; margin: 0 0 12px; font-weight: 600; }\n.lead { color: #9aa4b1; margin: 0 0 24px; }\nsection { border: 1px solid #1f2630; border-radius: 8px; padding: 16px 18px; margin-bottom: 16px; background: #10141b; }\n.row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 7px 0; }\n.row > span { flex: 1 1 auto; }\n.row.check { justify-content: flex-start; gap: 10px; cursor: pointer; }\n.row.check > span { flex: 0 1 auto; }\nselect, input[type="text"] { background: #1a2029; color: #e6e9ee; border: 1px solid #2a313b; border-radius: 5px; padding: 6px 8px; font: inherit; min-width: 220px; max-width: 320px; }\ninput[type="range"] { width: 220px; accent-color: #f3d98b; }\ninput[type="checkbox"] { width: 16px; height: 16px; accent-color: #f3d98b; }\n.hint { color: #7d8794; font-size: 12.5px; margin: 0 0 8px; }\n.btns { display: flex; gap: 8px; align-items: center; margin-top: 12px; flex-wrap: wrap; }\nbutton { background: #1a2029; color: #e6e9ee; border: 1px solid #2a313b; border-radius: 5px; padding: 7px 12px; font: inherit; cursor: pointer; }\nbutton:hover { background: #232b36; }\n#msg { color: #8fd19e; font-size: 12.5px; }\nb { color: #f3d98b; }\n/* popup */\nbody.popup { width: 300px; }\nbody.popup main { padding: 14px 16px 16px; }\nbody.popup h1 { font-size: 15px; margin-bottom: 10px; }\nbody.popup select, body.popup input[type="range"] { min-width: 0; width: 130px; }\nbody.popup .status { color: #9aa4b1; font-size: 12.5px; margin: 8px 0 10px; }\n/* обновления */\nh1 small { font-size: 12px; color: #7d8794; font-weight: 400; margin-left: 6px; }\n.upd-line { margin: 0 0 6px; color: #c5ccd6; }\n.upd-state { margin: 0 0 6px; color: #8fd19e; min-height: 1.5em; }\n.upd-state.pnp-warn { color: #e0b65c; }\n#updAct { background: #3a2f12; border-color: #7a6226; color: #f3d98b; }\n#updAct:hover { background: #4a3c17; }\n[hidden] { display: none !important; }\n.upd-note { display: block; width: 100%; margin: 0 0 10px; background: #3a2f12; border-color: #7a6226; color: #f3d98b; font-size: 12.5px; }\n/* настройка автообновления */\nbody.setup main { max-width: 620px; padding-top: 48px; }\nbody.setup h1 { font-size: 24px; margin-bottom: 8px; }\n.step { display: flex; gap: 16px; align-items: flex-start; }\n.step-n { flex: 0 0 34px; height: 34px; border-radius: 50%; background: #3a2f12; border: 1px solid #7a6226; color: #f3d98b; font-weight: 700; font-size: 16px; display: flex; align-items: center; justify-content: center; }\n.step-b { flex: 1 1 auto; min-width: 0; }\n.step h3 { margin: 4px 0 6px; font-size: 16px; color: #fff; font-weight: 600; }\n.step.is-done .step-n { background: #16301f; border-color: #2f6b45; color: #8fd19e; }\n.step.is-off { opacity: 0.45; }\n.step-ok { color: #8fd19e; margin: 10px 0 0; min-height: 0; }\n.step-ok:empty { display: none; }\nbutton.primary { background: #3a2f12; border-color: #7a6226; color: #f3d98b; font-weight: 600; padding: 9px 18px; }\nbutton.primary:hover { background: #4a3c17; }\nbutton:disabled { opacity: 0.5; cursor: default; }\n.mock { display: inline-flex; flex-direction: column; gap: 6px; background: #f1f3f7; border-radius: 8px; padding: 10px; margin: 4px 0 2px; }\n.mock span { background: #d3e3fd; color: #1f2a44; border-radius: 16px; padding: 5px 22px; font-size: 12.5px; text-align: center; }\n.mock span.pick { outline: 3px solid #e0b65c; outline-offset: 1px; font-weight: 700; }\n.step.is-done .mock, #step2.is-done .hint { display: none; }\n.done { color: #8fd19e; font-size: 16px; margin: 20px 0 0; }\n#step0 .step-n { background: #3a1c12; border-color: #8a4a26; color: #f0a070; }\n.s0list { margin: 6px 0 10px; padding-left: 20px; color: #c5ccd6; }\n.s0list li { margin: 3px 0; }\n#flagUrl { background: #1a2029; border: 1px solid #2a313b; border-radius: 5px; padding: 6px 8px; font-size: 12.5px; user-select: all; }\n';
 
   // src/userscript/settingsUi.js
-  var FIELDS = ["enabled", "uiLang", "tradeLang", "displayCurrency", "showPanel", "bgPresets", "minRollPct", "status", "maxSteps", "refineUniques", "priceFlasks", "priceGems", "showAugments", "leagueMode", "leagueManual", "limitUsage", "useSession", "cacheHours"];
+  var FIELDS2 = ["enabled", "uiLang", "tradeLang", "displayCurrency", "showPanel", "bgPresets", "minRollPct", "status", "maxSteps", "refineUniques", "priceFlasks", "priceGems", "showAugments", "leagueMode", "leagueManual", "limitUsage", "useSession", "cacheHours"];
   var EXTRA = {
     ru: { close: "Закрыть", lead: "Ценники на предметах в билдах poe.ninja. Скрипт обновляется сам через менеджер скриптов.", ver: "версия", enabled: "Скрипт включён" },
     en: { close: "Close", lead: "Price tags on items in poe.ninja builds. The script updates itself through the userscript manager.", ver: "version", enabled: "Script enabled" }
@@ -3139,7 +3382,7 @@
       const l = lang(settings);
       const L = S[l];
       const X = EXTRA[l];
-      for (const f of FIELDS) {
+      for (const f of FIELDS2) {
         const e = $(f);
         if (!e) continue;
         if (e.type === "checkbox") e.checked = !!settings[f];
@@ -3156,7 +3399,7 @@
     };
     root.addEventListener("change", async (e) => {
       const f = e.target.id;
-      if (!FIELDS.includes(f)) return;
+      if (!FIELDS2.includes(f)) return;
       let val;
       if (e.target.type === "checkbox") val = e.target.checked;
       else if (typeof DEFAULTS[f] === "number") val = Number(e.target.value);
@@ -3288,6 +3531,13 @@
         augHdr: "В гнёздах",
         click: "Клик по ценнику откроет этот поиск на трейде.",
         alike: "Shift+клик: аналоги по силе. Трейд ищет вещи, у которых моды в сумме весят не меньше, даже если набор другой. Так находятся равные вещи дешевле.",
+        same: "Shift+клик: поиск вещей с точно такими же модами.",
+        byPower: "аналоги по силе",
+        comparable: "сравнимых с вещью",
+        ofChecked: "из проверенных",
+        bestMatch: "Сравнимых лотов нет: вещь лучше всего, что нашлось. Цена — нижняя граница по самому похожему лоту, похожесть",
+        staleNote: "Это прошлая оценка, идёт пересчёт.",
+        noAnalog: "Ничего похожего на трейде нет: найденные лоты про другое. Цена — самый дешёвый из них, всерьёз её принимать нельзя.",
         clickNinja: "Этот предмет торгуется в обменнике, а не на трейде. Клик откроет его страницу в экономике poe.ninja.",
         ninjaPrice: "poe.ninja (любой ролл)",
         league: "Лига цен",
@@ -3340,6 +3590,13 @@
         augHdr: "Socketed",
         click: "Click the tag to open this search on trade.",
         alike: "Shift+click: equivalents by power. Trade looks for items whose mods add up to the same weight even if the set differs. That is how equal items turn up cheaper.",
+        same: "Shift+click: search for items with exactly these mods.",
+        byPower: "equivalents by power",
+        comparable: "comparable to the item",
+        ofChecked: "of checked",
+        bestMatch: "No comparable listings: the item beats everything found. The price is a lower bound from the closest listing, similarity",
+        staleNote: "This is the previous estimate, recalculating.",
+        noAnalog: "Nothing similar on trade: the listings found are about something else. The price is the cheapest of them and means little.",
         clickNinja: "This item is traded on the currency exchange, not on trade. Click to open its poe.ninja economy page.",
         ninjaPrice: "poe.ninja (any roll)",
         league: "Price league",
@@ -3551,7 +3808,7 @@
         if (!inline && getComputedStyle(host2).position === "static") host2.style.position = "relative";
         b.addEventListener("click", (ev) => {
           const r = items.get(b.dataset.uid)?.result;
-          const url = ev.shiftKey && r?.alike ? r.alike : r?.link;
+          const url = ev.shiftKey && r?.alt ? r.alt : r?.link;
           if (url) {
             ev.preventDefault();
             ev.stopPropagation();
@@ -3559,7 +3816,11 @@
             window.open(url, "_blank", "noopener");
           }
         });
-        b.addEventListener("mouseenter", () => showTip(b));
+        b.addEventListener("mouseenter", () => {
+          showTip(b);
+          const st = items.get(b.dataset.uid)?.result?.status;
+          if (st === "queued" || st === "pending") post({ type: "boost", uid: b.dataset.uid });
+        });
         b.addEventListener("mouseleave", hideTip);
         for (const evName of ["mousedown", "mouseup", "pointerdown"]) b.addEventListener(evName, (ev) => ev.stopPropagation());
         host2.appendChild(b);
@@ -3596,7 +3857,7 @@
       if (it?.raw && Number(it.raw.frameType) === 4 && (!r || r.status !== "done")) hidden = true;
       b.style.display = hidden ? "none" : "";
       if (b.textContent !== text) b.textContent = text;
-      const full = "pnp-badge " + (b.dataset.place ? `${b.dataset.place} ` : "") + cls + (r?.link || r?.alike ? " pnp-link" : "");
+      const full = "pnp-badge " + (b.dataset.place ? `${b.dataset.place} ` : "") + cls + (r?.link || r?.alt ? " pnp-link" : "");
       if (b.className !== full) b.className = full;
     }
     function scheduleRender() {
@@ -3643,9 +3904,12 @@
       else if (r.status === "none") tip.appendChild(el("div", "pnp-tip-price pnp-dim", t("none")));
       const src = r.source ? t(`src_${r.source}`) : "";
       if (r.source === "trade" && r.total !== void 0) {
-        tip.appendChild(el("div", "pnp-tip-line", `${src}: ${r.total} ${t("listings")}, ${t("matched")}: ${r.used}/${r.of}, ${t("step")} ${r.step}/${r.steps}`));
-        if (r.propsOnly) tip.appendChild(el("div", "pnp-tip-note", t("propsOnly")));
+        tip.appendChild(el("div", "pnp-tip-line", r.byPower ? `${src}, ${t("byPower")}: ${r.total} ${t("listings")}, ${t("matched")}: ${r.used}/${r.of}` : `${src}: ${r.total} ${t("listings")}, ${t("matched")}: ${r.used}/${r.of}, ${t("step")} ${r.step}/${r.steps}`));
+        if (r.comparable > 0) tip.appendChild(el("div", "pnp-tip-line", `${t("comparable")}: ${r.comparable} ${t("ofChecked")} ${r.checked}`));
+        if (r.comparable === 0) tip.appendChild(el("div", "pnp-tip-note", r.grounded && (r.similar || 0) >= 0.5 ? `${t("bestMatch")} ${Math.round((r.similar || 0) * 100)}%.` : t("noAnalog")));
+        else if (r.propsOnly) tip.appendChild(el("div", "pnp-tip-note", t("propsOnly")));
         else if (r.relaxed) tip.appendChild(el("div", "pnp-tip-note", t("relaxed")));
+        if (r.stale) tip.appendChild(el("div", "pnp-tip-note", t("staleNote")));
         if (r.rows?.length) tip.appendChild(el("div", "pnp-tip-line", `${t("cheapest")}: ` + r.rows.slice(0, 6).map((x) => `${x.amount} ${x.currency}`).join(", ")));
       } else if (src) tip.appendChild(el("div", "pnp-tip-line", src));
       if (r.status === "pending") tip.appendChild(el("div", "pnp-tip-line pnp-dim", r.progress ? `${t(r.progress.stage === "fetch" ? "fetching" : "searching")} ${r.progress.step}/${r.progress.of}…` : `${t("queued")}…`));
@@ -3669,7 +3933,7 @@
       if (r.tier === "guest" && r.source === "trade") tip.appendChild(el("div", "pnp-tip-note", t("guest")));
       if (r.substituted) tip.appendChild(el("div", "pnp-tip-note", `${t("leagueSub")} ${r.league}.`));
       if (r.link) tip.appendChild(el("div", "pnp-tip-foot", t(r.linkKind === "ninja" ? "clickNinja" : "click")));
-      if (r.alike) tip.appendChild(el("div", "pnp-tip-foot", t("alike")));
+      if (r.alt) tip.appendChild(el("div", "pnp-tip-foot", t(r.altKind === "same" ? "same" : "alike")));
       document.body.appendChild(tip);
       const br = b.getBoundingClientRect();
       const tr = tip.getBoundingClientRect();

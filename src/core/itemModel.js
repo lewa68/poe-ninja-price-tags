@@ -251,7 +251,7 @@ export function parseItem(d, game, tables) {
   // Источник не показывает урон оружия (Mobalytics): считаем урон в секунду сами и ищем по нему, как на poe.ninja.
   if (noProps && kind === 'weapon' && rarity !== 'unique' && !martial && tables.tiers?.b) {
     const w = calcWeapon(tables.tiers, baseType, category, mods, d.pnpQuality || 0, runes.map((r) => r.name));
-    if (w) { Object.assign(props, w.props); martial = true; for (const m of w.used) m.inProps = true; }
+    if (w) { Object.assign(props, w.props, { quality: d.pnpQuality || 0 }); martial = true; for (const m of w.used) m.inProps = true; }
   }
   const runeLines = equip ? (d.runeMods || []).flatMap((l) => stripMarkup(l).split(/\n/)).map((l) => l.trim()).filter(Boolean).map((text) => ({ text, key: normalizeLine(text).key })) : [];
 

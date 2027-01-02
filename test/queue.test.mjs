@@ -107,3 +107,19 @@ test('ограничитель: два запроса в окне остаютс
   await lim.acquire(); await lim.acquire();
   assert.ok(lim.waitMs(now) > 0); // вместе с его запросом снова три: очередь ждёт
 });
+
+test('сервис: вещь под курсором считается вне очереди', async () => {
+  const order = [];
+  const svc = new PriceService({ env: { now: () => 0, storage: { keys: async () => [] } }, getSettings: () => ({ enabled: true, useSession: false }) });
+  const mk = (name) => ({ key: name, priority: 1, run: async () => { order.push(name); return { status: 'done', value: 1 }; } });
+  svc.paused = true;
+  svc.engine = () => ({ pricer: { prepare: async (item) => ({ result: { status: 'queued' }, task: mk(item) }) } });
+  const listeners = [];
+  const port = { postMessage() {}, onMessage: { addListener: (fn) => listeners.push(fn) }, onDisconnect: { addListener() {} } };
+  svc.connect(port);
+  for (const n of ['a', 'b', 'c']) await svc.handlePrice(port, { type: 'price', game: 'poe2', uid: n, item: n });
+  listeners[0]({ type: 'boost', uid: 'c' });
+  svc.paused = false; await svc.pump();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(order, ['c', 'a', 'b']);
+});

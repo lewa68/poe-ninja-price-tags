@@ -54,6 +54,7 @@ export class PriceService {
 
   // Очерёдность задачи: то, что не на виду (другие пресеты билда), идёт после всего видимого.
   rank(t) {
+    if (t.boost) return -1; // на эту вещь навели курсор: её цена нужна прямо сейчас
     for (const [port, uids] of t.subs) {
       const f = this.focus.get(port);
       if (!f) return t.priority;
@@ -151,6 +152,7 @@ export class PriceService {
       else if (msg.type === 'ping') this.send(port, { type: 'pong' });
       else if (msg.type === 'pause') { this.paused = !!msg.value; this.broadcastStatus(); if (!this.paused) this.pump(); }
       else if (msg.type === 'focus') { if (Array.isArray(msg.uids)) this.focus.set(port, new Set(msg.uids)); else this.focus.delete(port); }
+      else if (msg.type === 'boost') { for (const t of this.tasks.values()) if (t.subs.get(port)?.has(msg.uid)) t.boost = true; }
       else if (msg.type === 'userSearch') { try { this.engine(msg.game || 'poe2').trade.limiters.search.note(1); } catch { /* не страшно */ } }
       else if (msg.type === 'forget') { for (const t of this.tasks.values()) t.subs.get(port)?.delete(msg.uid); }
       else if (msg.type === 'reset') {

@@ -13,7 +13,7 @@
       listings: 'лотов', matched: 'модов в запросе', step: 'ступень', cheapest: 'Дешёвые лоты',
       relaxed: 'Точных аналогов нет, запрос ослаблен: цена — нижняя граница.',
       propsOnly: 'Сравнение только по базе и свойствам (урон, защита).',
-      modsHdr: 'Моды по убыванию важности', augHdr: 'В гнёздах', click: 'Клик по ценнику откроет этот поиск на трейде.', alike: 'Shift+клик: аналоги по силе. Трейд ищет вещи, у которых моды в сумме весят не меньше, даже если набор другой. Так находятся равные вещи дешевле.', clickNinja: 'Этот предмет торгуется в обменнике, а не на трейде. Клик откроет его страницу в экономике poe.ninja.',
+      modsHdr: 'Моды по убыванию важности', augHdr: 'В гнёздах', click: 'Клик по ценнику откроет этот поиск на трейде.', alike: 'Shift+клик: аналоги по силе. Трейд ищет вещи, у которых моды в сумме весят не меньше, даже если набор другой. Так находятся равные вещи дешевле.', same: 'Shift+клик: поиск вещей с точно такими же модами.', byPower: 'аналоги по силе', comparable: 'сравнимых с вещью', ofChecked: 'из проверенных', bestMatch: 'Сравнимых лотов нет: вещь лучше всего, что нашлось. Цена — нижняя граница по самому похожему лоту, похожесть', staleNote: 'Это прошлая оценка, идёт пересчёт.', noAnalog: 'Ничего похожего на трейде нет: найденные лоты про другое. Цена — самый дешёвый из них, всерьёз её принимать нельзя.', clickNinja: 'Этот предмет торгуется в обменнике, а не на трейде. Клик откроет его страницу в экономике poe.ninja.',
       ninjaPrice: 'poe.ninja (любой ролл)', league: 'Лига цен', leagueSub: 'лига персонажа закрыта, цены взяты из',
       searching: 'ищу', fetching: 'читаю лоты', queued: 'в очереди',
       e_auth: 'Трейд не пустил. Войди на pathofexile2.com и включи «Использовать мою сессию» в настройках.',
@@ -31,7 +31,7 @@
       listings: 'listings', matched: 'mods in query', step: 'level', cheapest: 'Cheapest listings',
       relaxed: 'No exact matches, query relaxed: the price is a lower bound.',
       propsOnly: 'Compared by base and properties only (damage, defences).',
-      modsHdr: 'Mods by importance', augHdr: 'Socketed', click: 'Click the tag to open this search on trade.', alike: 'Shift+click: equivalents by power. Trade looks for items whose mods add up to the same weight even if the set differs. That is how equal items turn up cheaper.', clickNinja: 'This item is traded on the currency exchange, not on trade. Click to open its poe.ninja economy page.',
+      modsHdr: 'Mods by importance', augHdr: 'Socketed', click: 'Click the tag to open this search on trade.', alike: 'Shift+click: equivalents by power. Trade looks for items whose mods add up to the same weight even if the set differs. That is how equal items turn up cheaper.', same: 'Shift+click: search for items with exactly these mods.', byPower: 'equivalents by power', comparable: 'comparable to the item', ofChecked: 'of checked', bestMatch: 'No comparable listings: the item beats everything found. The price is a lower bound from the closest listing, similarity', staleNote: 'This is the previous estimate, recalculating.', noAnalog: 'Nothing similar on trade: the listings found are about something else. The price is the cheapest of them and means little.', clickNinja: 'This item is traded on the currency exchange, not on trade. Click to open its poe.ninja economy page.',
       ninjaPrice: 'poe.ninja (any roll)', league: 'Price league', leagueSub: 'character league is closed, prices from',
       searching: 'searching', fetching: 'reading listings', queued: 'queued',
       e_auth: 'Trade refused. Log in to pathofexile2.com and enable "Use my session" in options.',
@@ -168,7 +168,7 @@
       b.addEventListener('click', (ev) => {
         const r = items.get(b.dataset.uid)?.result;
         // Shift+клик открывает поиск аналогов по силе вместо поиска таких же модов
-        const url = ev.shiftKey && r?.alike ? r.alike : r?.link;
+        const url = ev.shiftKey && r?.alt ? r.alt : r?.link;
         if (url) {
           ev.preventDefault(); ev.stopPropagation();
           // сайт трейда сейчас сам сделает поиск по этой ссылке: предупреждаем очередь, чтобы не съела его лимит
@@ -176,7 +176,12 @@
           window.open(url, '_blank', 'noopener');
         }
       });
-      b.addEventListener('mouseenter', () => showTip(b));
+      b.addEventListener('mouseenter', () => {
+        showTip(b);
+        // вещь, на которую навели курсор, считается вне очереди
+        const st = items.get(b.dataset.uid)?.result?.status;
+        if (st === 'queued' || st === 'pending') post({ type: 'boost', uid: b.dataset.uid });
+      });
       b.addEventListener('mouseleave', hideTip);
       for (const evName of ['mousedown', 'mouseup', 'pointerdown']) b.addEventListener(evName, (ev) => ev.stopPropagation());
       host.appendChild(b);
@@ -201,7 +206,7 @@
     if (it?.raw && Number(it.raw.frameType) === 4 && (!r || r.status !== 'done')) hidden = true; // обычные камни без цены не подписываем
     b.style.display = hidden ? 'none' : '';
     if (b.textContent !== text) b.textContent = text;
-    const full = 'pnp-badge ' + (b.dataset.place ? `${b.dataset.place} ` : '') + cls + (r?.link || r?.alike ? ' pnp-link' : '');
+    const full = 'pnp-badge ' + (b.dataset.place ? `${b.dataset.place} ` : '') + cls + (r?.link || r?.alt ? ' pnp-link' : '');
     if (b.className !== full) b.className = full;
   }
 
@@ -235,9 +240,15 @@
     else if (r.status === 'none') tip.appendChild(el('div', 'pnp-tip-price pnp-dim', t('none')));
     const src = r.source ? t(`src_${r.source}`) : '';
     if (r.source === 'trade' && r.total !== undefined) {
-      tip.appendChild(el('div', 'pnp-tip-line', `${src}: ${r.total} ${t('listings')}, ${t('matched')}: ${r.used}/${r.of}, ${t('step')} ${r.step}/${r.steps}`));
-      if (r.propsOnly) tip.appendChild(el('div', 'pnp-tip-note', t('propsOnly')));
+      tip.appendChild(el('div', 'pnp-tip-line', r.byPower
+        ? `${src}, ${t('byPower')}: ${r.total} ${t('listings')}, ${t('matched')}: ${r.used}/${r.of}`
+        : `${src}: ${r.total} ${t('listings')}, ${t('matched')}: ${r.used}/${r.of}, ${t('step')} ${r.step}/${r.steps}`));
+      // лоты сверены с вещью по модам: говорим, сколько из них не хуже неё
+      if (r.comparable > 0) tip.appendChild(el('div', 'pnp-tip-line', `${t('comparable')}: ${r.comparable} ${t('ofChecked')} ${r.checked}`));
+      if (r.comparable === 0) tip.appendChild(el('div', 'pnp-tip-note', r.grounded && (r.similar || 0) >= 0.5 ? `${t('bestMatch')} ${Math.round((r.similar || 0) * 100)}%.` : t('noAnalog')));
+      else if (r.propsOnly) tip.appendChild(el('div', 'pnp-tip-note', t('propsOnly')));
       else if (r.relaxed) tip.appendChild(el('div', 'pnp-tip-note', t('relaxed')));
+      if (r.stale) tip.appendChild(el('div', 'pnp-tip-note', t('staleNote')));
       if (r.rows?.length) tip.appendChild(el('div', 'pnp-tip-line', `${t('cheapest')}: ` + r.rows.slice(0, 6).map((x) => `${x.amount} ${x.currency}`).join(', ')));
     } else if (src) tip.appendChild(el('div', 'pnp-tip-line', src));
     if (r.status === 'pending') tip.appendChild(el('div', 'pnp-tip-line pnp-dim', r.progress ? `${t(r.progress.stage === 'fetch' ? 'fetching' : 'searching')} ${r.progress.step}/${r.progress.of}…` : `${t('queued')}…`));
@@ -261,7 +272,7 @@
     if (r.tier === 'guest' && r.source === 'trade') tip.appendChild(el('div', 'pnp-tip-note', t('guest')));
     if (r.substituted) tip.appendChild(el('div', 'pnp-tip-note', `${t('leagueSub')} ${r.league}.`));
     if (r.link) tip.appendChild(el('div', 'pnp-tip-foot', t(r.linkKind === 'ninja' ? 'clickNinja' : 'click')));
-    if (r.alike) tip.appendChild(el('div', 'pnp-tip-foot', t('alike')));
+    if (r.alt) tip.appendChild(el('div', 'pnp-tip-foot', t(r.altKind === 'same' ? 'same' : 'alike')));
     document.body.appendChild(tip);
     const br = b.getBoundingClientRect(); const tr = tip.getBoundingClientRect();
     let left = br.left + br.width / 2 - tr.width / 2; left = Math.max(8, Math.min(left, window.innerWidth - tr.width - 8));

@@ -1,8 +1,9 @@
 // Построение запросов к трейду: от строгого к мягкому.
 import { threshold, normalizeLine } from './statMatcher.js';
 import { modWeight } from './weights.js';
+import { power } from './similarity.js';
 
-const PROP_SLACK = 0.85; // запас на качество и руны, которые раздувают свойства надетой вещи
+const PROP_SLACK = 0.9;  // запас на руны, которые раздувают свойства надетой вещи (качество учтено отдельно)
 const MIN_WEIGHT = 1.5;  // моды слабее в фильтры не идут
 const MAX_FILTERS = 9;
 const MUST_WEIGHT = 100; // мод, без которого сравнивать вещи бессмысленно (руна наследия)
@@ -150,14 +151,39 @@ function trimSteps(steps, max) {
 // Итоговое свойство вещи как ещё один кандидат в фильтры. Так вещи и ищут руками: у брони смотрят не на
 // отдельные моды защиты, а на то, сколько её на вещи в сумме; у оружия на урон в секунду: общий, если на нём
 // намешаны физика и стихии, и своего типа, если оно чистое.
+// Трейд сравнивает защиту и урон так, будто качество у вещи не ниже 20%. Приводим свойства вещи к тому же виду,
+// иначе вещь без качества искалась бы на пятую часть слабее, чем она есть.
+export function tradeProps(p = {}) {
+  const q = p.quality || 0;
+  const k = q < 20 ? 1.2 / (1 + q / 100) : 1;
+  const pd = (p.pdps || 0) * k; const ed = p.edps || 0;
+  const cd = (p.chaos || 0) * (p.aps || 0);
+  const total = p.aps ? pd + ed + cd : (p.dps || 0);
+  return { armour: (p.armour || 0) * k, evasion: (p.evasion || 0) * k, es: (p.es || 0) * k, block: p.block || 0, spirit: p.spirit || 0, pdps: pd, edps: ed, dps: total };
+}
+
+// Вклад строки сопротивлений в суммарные: { ele, chaos }.
+export function resParts(en, value) {
+  const t = String(en || '').replace(/\s*\(Local\)\s*$/i, '');
+  if (RES_RE.fire.test(t) || RES_RE.cold.test(t) || RES_RE.lightning.test(t)) return { ele: value, chaos: 0 };
+  if (RES_RE.all.test(t)) return { ele: value * 3, chaos: 0 };
+  if (RES_RE.chaos.test(t)) return { ele: 0, chaos: value };
+  const h = t.match(RES_RE.hybrid);
+  if (!h) return { ele: 0, chaos: 0 };
+  const out = { ele: 0, chaos: 0 };
+  for (const part of [h[1], h[2]]) { if (part.toLowerCase() === 'chaos') out.chaos += value; else out.ele += value; }
+  return out;
+}
+
 function propCandidate(item, pct, lean) {
-  const p = item.props || {};
+  const p = tradeProps(item.props);
   const k = pct / 100 * PROP_SLACK;
-  const eq = {}; let weight = 0; let text = '';
+  const eq = {}; const target = {}; let weight = 0; let text = '';
   if (item.kind === 'armour') {
     const defs = [['ar', p.armour, 'Armour'], ['ev', p.evasion, 'Evasion'], ['es', p.es, 'Energy Shield']].filter((d) => d[1]).sort((a, b) => b[1] - a[1]);
     // когда запрос должен быть коротким, берём только главную защиту
     for (const [id, v] of lean ? defs.slice(0, 1) : defs) eq[id] = { min: Math.floor(v * k) };
+    for (const [id, v] of defs) target[id] = v;
     if (p.block && !lean) eq.block = { min: Math.floor(p.block * k) };
     if (defs.length) { weight = 6.5; text = defs.map((d) => `${d[2]} ${Math.round(d[1])}`).join(', '); }
   } else if (item.martial) {
@@ -167,15 +193,16 @@ function propCandidate(item, pct, lean) {
     const minor = Math.min(pd, ed);
     if (total > 0 && minor < total * MIXED_SHARE) {
       const phys = pd >= ed;
-      eq[phys ? 'pdps' : 'edps'] = { min: Math.floor((phys ? pd : ed) * k) }; text = `${phys ? 'Physical' : 'Elemental'} DPS ${Math.round(phys ? pd : ed)}`;
-    } else if (total > 0) { eq.dps = { min: Math.floor(total * k) }; text = `DPS ${Math.round(total)}`; }
+      eq[phys ? 'pdps' : 'edps'] = { min: Math.floor((phys ? pd : ed) * k) }; target[phys ? 'pdps' : 'edps'] = phys ? pd : ed;
+      text = `${phys ? 'Physical' : 'Elemental'} DPS ${Math.round(phys ? pd : ed)}`;
+    } else if (total > 0) { eq.dps = { min: Math.floor(total * k) }; target.dps = total; text = `DPS ${Math.round(total)}`; }
     weight = 9.5;
   }
   if (p.spirit && item.kind === 'weapon' && (!lean || !Object.keys(eq).length)) {
     eq.spirit = { min: Math.floor(p.spirit * k) };
     if (!weight) { weight = 8; text = `Spirit ${p.spirit}`; }
   }
-  return Object.keys(eq).length ? { prop: true, eq, weight, text, ids: [] } : null;
+  return Object.keys(eq).length ? { prop: true, eq, target, floor: k, weight, text, ids: [] } : null;
 }
 
 // Редкие, волшебные и обычные вещи. Механизм один для всех: кандидаты в фильтры (моды и итоговое свойство)
@@ -261,7 +288,7 @@ export function planRare(item, build, settings, hasStat, tier = 'auth', hasType 
   if (must.length) add(make({ byType: onlyType, noRarity: guest }, must), { used: must.length });
   if (!prop && !must.length && (!n || item.kind === 'flask')) add(make({ byType: onlyType || item.kind === 'flask', noRarity: guest }, []), { used: 0, propsOnly: true });
   const max = item.kind === 'flask' ? Math.min(2, settings.maxSteps) : settings.maxSteps;
-  return { steps: trimSteps(steps, Math.max(1, max)), filters: F, prop: prop ? { text: prop.text, weight: prop.weight } : null, tier: guest ? 'guest' : 'auth' };
+  return { steps: trimSteps(steps, Math.max(1, max)), filters: F, prop: prop ? { text: prop.text, weight: prop.weight, target: prop.target, floor: prop.floor } : null, tier: guest ? 'guest' : 'auth' };
 }
 
 // Поиск аналогов по силе. Обычный запрос требует те же моды, а этот считает взвешенную сумму: каждый мод вещи
@@ -270,7 +297,9 @@ export function planRare(item, build, settings, hasStat, tier = 'auth', hasType 
 // той же силы, которые продавцы оценили дешевле. Обязательными остаются только руны наследия, уровни умений
 // и итоговое свойство (урон в секунду или защита).
 const ALIKE_MIN_MODS = 2;
-export function planAlike(item, build, settings, hasStat, tier = 'auth', authBudget = BUDGET.auth) {
+// core: сколько самых весомых модов сделать обязательными. Без них в выдачу лезут лоты, набравшие сумму одной
+// жизнью и сопротивлениями; с ними остаются вещи с теми же главными модами и той же общей силой.
+export function planAlike(item, build, settings, hasStat, tier = 'auth', authBudget = BUDGET.auth, core = 0) {
   if (item.rarity === 'unique' || !item.category || !['weapon', 'armour', 'accessory'].includes(item.kind)) return null;
   const guest = tier !== 'auth';
   const budget = guest ? BUDGET.guest : authBudget;
@@ -288,12 +317,13 @@ export function planAlike(item, build, settings, hasStat, tier = 'auth', authBud
     if (prop) q.filters = { ...(q.filters || {}), equipment_filters: { filters: prop.eq } };
     const and = { type: 'and', filters: [] };
     q.stats = [and];
-    for (const f of must) {
+    for (const f of [...must, ...list.slice(0, core)]) {
       if (f.ids.length === 1) and.filters.push(statFilter(f.ids[0], f.value, floorOf(f), f.negated));
       else q.stats.push({ type: 'count', value: { min: 1 }, filters: f.ids.map((id) => statFilter(id, f.value, floorOf(f), f.negated)) });
     }
     // вес стата: очки за единицу значения, чтобы вещь целиком набирала сумму весов своих модов
-    const ws = list.map((f) => ({ f, w: Math.max(0.01, Math.round(f.weight / f.value * 10000) / 100) }));
+    // вес в квадрате: главные моды решают, проходные почти не влияют (так же считается сверка лотов)
+    const ws = list.map((f) => ({ f, w: Math.max(0.01, Math.round(power(f.weight) / f.value * 1000) / 100) }));
     const min = Math.floor(ws.reduce((sum, x) => sum + x.w * x.f.value * floorOf(x.f) / 100, 0));
     // у мода с несколькими вариантами стата на трейде в сумму идёт любой из них
     q.stats.push({ type: 'weight2', value: { min }, filters: ws.flatMap((x) => x.f.ids.map((id) => ({ id, value: { weight: x.w } }))) });
